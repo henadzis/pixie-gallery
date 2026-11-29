@@ -500,7 +500,17 @@
       </button>
 
       <img id="lb-image" src="" alt="" draggable="false" class="max-h-[78vh] max-w-[88vw] object-contain shadow-sm cursor-zoom-in" />
-      <video id="lb-video" controls playsinline class="max-h-[78vh] max-w-[88vw] object-contain shadow-sm hidden"></video>
+      <video id="lb-video" controls playsinline preload="auto" class="max-h-[78vh] max-w-[88vw] object-contain shadow-sm hidden"></video>
+
+      <div id="lb-video-buffer-overlay" class="hidden absolute inset-0 z-10 pointer-events-none flex flex-col items-center justify-center">
+        <div class="bg-black/75 backdrop-blur-xs text-white px-4 py-2.5 rounded-full flex items-center gap-2.5 shadow-lg border border-white/10">
+          <svg class="w-4 h-4 animate-spin text-stone-200" viewBox="0 0 24 24" fill="none">
+            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3"></circle>
+            <path class="opacity-90" fill="currentColor" d="M4 12a8 8 0 018-8v3a5 5 0 00-5 5H4z"></path>
+          </svg>
+          <span id="lb-video-buffer-text" class="text-[11px] tracking-widest uppercase font-medium">Кэширование видео…</span>
+        </div>
+      </div>
 
       <div id="lb-transcode-wrap" class="hidden flex flex-col items-center justify-center p-6 bg-stone-100 dark:bg-stone-900 border border-stone-200 dark:border-stone-800 rounded-lg max-w-md text-center space-y-4">
         <div class="w-12 h-12 rounded-full bg-stone-200 dark:bg-stone-800 flex items-center justify-center text-stone-500">
@@ -721,9 +731,14 @@
               <form id="library-form" onsubmit="handleSaveLibrary(event)" class="bg-stone-50 dark:bg-[#202020] border border-stone-200 dark:border-stone-800 p-4 space-y-3">
                 <div class="text-xs font-semibold uppercase tracking-wider text-stone-700 dark:text-stone-300" id="lib-form-title" data-i18n="lib_form_title">Добавить или изменить библиотеку</div>
                 <input id="edit-lib-id" type="hidden" value="" />
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <input id="edit-lib-name" type="text" data-i18n-placeholder="lib_ph_name" placeholder="Название (напр. Семейный архив)" required class="border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#121212] px-3 py-2 text-xs" />
                   <input id="edit-lib-path" type="text" data-i18n-placeholder="lib_ph_path" placeholder="Путь в контейнере (напр. /photos_family)" required class="border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#121212] px-3 py-2 text-xs font-mono" />
+                  <select id="edit-lib-media-mode" class="border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#121212] px-3 py-2 text-xs">
+                    <option value="all" data-i18n="lib_mode_all">Фото и видео</option>
+                    <option value="photo" data-i18n="lib_mode_photo">Только фото</option>
+                    <option value="video" data-i18n="lib_mode_video">Только видео</option>
+                  </select>
                 </div>
                 <div class="flex items-center gap-2">
                   <button type="submit" class="bg-stone-800 hover:bg-black dark:bg-stone-200 dark:hover:bg-white dark:text-stone-900 text-white px-4 py-2 text-xs tracking-[0.15em] uppercase transition" data-i18n="btn_save_lib">Сохранить библиотеку</button>
@@ -1383,7 +1398,11 @@
         exports_busy_other: 'Сейчас создаётся архив другого пользователя. Подождите немного…',
         btn_download_archive: 'Скачать',
         video_codec_unsupported_title: 'Кодек видео не поддерживается браузером',
-        video_codec_unsupported_desc: 'Браузер не смог воспроизвести этот видеофайл напрямую. Нажмите кнопку ниже, чтобы перекодировать ролик в кэш (1080p MP4 H.264/AAC) для плавного просмотра.'
+        video_codec_unsupported_desc: 'Браузер не смог воспроизвести этот видеофайл напрямую. Нажмите кнопку ниже, чтобы перекодировать ролик в кэш (1080p MP4 H.264/AAC) для плавного просмотра.',
+        video_buffering_label: 'Кэширование видео…',
+        lib_mode_all: 'Фото и видео',
+        lib_mode_photo: 'Только фото',
+        lib_mode_video: 'Только видео'
       },
       en: {
         login_subtitle: 'Client Gallery Login',
@@ -1622,7 +1641,11 @@
         exports_busy_other: 'Another user archive export is in progress. Please wait…',
         btn_download_archive: 'Download',
         video_codec_unsupported_title: 'Video codec not supported by browser',
-        video_codec_unsupported_desc: 'Your browser cannot play this video file directly. Click below to transcode it into cache (1080p MP4 H.264/AAC) for smooth playback.'
+        video_codec_unsupported_desc: 'Your browser cannot play this video file directly. Click below to transcode it into cache (1080p MP4 H.264/AAC) for smooth playback.',
+        video_buffering_label: 'Buffering video…',
+        lib_mode_all: 'Photos & Videos',
+        lib_mode_photo: 'Photos only',
+        lib_mode_video: 'Videos only'
       }
     };
 
@@ -2159,9 +2182,11 @@
       closeMobileMenu();
       if (libId === currentLibraryId && currentAlbumPath === '') return;
       currentLibraryId = libId;
-      currentMediaTypeFilter = 'all';
+      const targetLibObj = availableLibraries.find(l => l.id === libId);
+      const libMode = (targetLibObj && targetLibObj.media_mode) ? targetLibObj.media_mode : 'all';
+      currentMediaTypeFilter = (libMode === 'photo' || libMode === 'video') ? libMode : 'all';
       showOnlyFavorites = false;
-      localStorage.setItem('pixie_media_filter', 'all');
+      localStorage.setItem('pixie_media_filter', currentMediaTypeFilter);
       updateMediaTypeFilterUI();
       updateFavoritesFilterUI();
       localStorage.setItem('pixie_library', libId);
@@ -2180,6 +2205,12 @@
       if (data.active_library && data.active_library.id) {
         currentLibraryId = data.active_library.id;
         localStorage.setItem('pixie_library', currentLibraryId);
+        const activeMode = data.active_library.media_mode || 'all';
+        if (activeMode === 'photo' || activeMode === 'video') {
+          currentMediaTypeFilter = activeMode;
+          localStorage.setItem('pixie_media_filter', activeMode);
+          updateMediaTypeFilterUI();
+        }
       }
       allYears = data.years || [];
       siblingAlbumsCatalog = data.sibling_catalog || [];
@@ -2966,15 +2997,86 @@
       applyZoomTransform();
     }
 
+    let videoBufferWatchTimer = null;
+    let videoWaitingPrebuffered = false;
+
+    function hideVideoBufferOverlay() {
+      if (videoBufferWatchTimer) {
+        clearInterval(videoBufferWatchTimer);
+        videoBufferWatchTimer = null;
+      }
+      videoWaitingPrebuffered = false;
+      const ov = document.getElementById('lb-video-buffer-overlay');
+      if (ov) ov.classList.add('hidden');
+    }
+
+    function startPrebufferedVideoPlayback(video, streamUrl, posterUrl) {
+      hideVideoBufferOverlay();
+      if (posterUrl) {
+        video.setAttribute('poster', posterUrl);
+      } else {
+        video.removeAttribute('poster');
+      }
+      video.classList.remove('hidden');
+      const ov = document.getElementById('lb-video-buffer-overlay');
+      const txt = document.getElementById('lb-video-buffer-text');
+      if (txt) txt.textContent = t('video_buffering_label');
+      if (ov) ov.classList.remove('hidden');
+
+      videoWaitingPrebuffered = true;
+      video.preload = 'auto';
+      video.src = streamUrl;
+      video.load();
+
+      const startTime = Date.now();
+      const targetBufferSec = 10;
+
+      const checkAndPlay = (forcePlay = false) => {
+        if (!videoWaitingPrebuffered) return;
+        const dur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
+        const neededSec = dur > 0 ? Math.min(targetBufferSec, Math.max(2, dur * 0.85)) : 6;
+        let bufferedAhead = 0;
+        try {
+          const cur = video.currentTime || 0;
+          for (let i = 0; i < video.buffered.length; i++) {
+            const s = video.buffered.start(i);
+            const e = video.buffered.end(i);
+            if (cur >= s - 0.5 && cur <= e + 0.5) {
+              bufferedAhead = Math.max(0, e - cur);
+              break;
+            }
+          }
+        } catch (e) {}
+
+        if (txt && neededSec > 0 && bufferedAhead > 0) {
+          const pct = Math.min(99, Math.round((bufferedAhead / neededSec) * 100));
+          txt.textContent = `${t('video_buffering_label')} ${pct}%`;
+        }
+
+        const isReadyStateEnough = video.readyState >= 4 && (bufferedAhead >= Math.min(4, neededSec) || dur === 0);
+        const isBufferedEnough = bufferedAhead >= neededSec || (dur > 0 && bufferedAhead >= dur - 0.3);
+        const timedOutWithCanPlay = (Date.now() - startTime > 4500) && video.readyState >= 3;
+
+        if (forcePlay || isBufferedEnough || isReadyStateEnough || timedOutWithCanPlay) {
+          hideVideoBufferOverlay();
+          video.play().catch(() => {});
+        }
+      };
+
+      videoBufferWatchTimer = setInterval(() => checkAndPlay(false), 200);
+    }
+
     function stopVideoPlayback() {
       if (transcodePollTimer) {
         clearInterval(transcodePollTimer);
         transcodePollTimer = null;
       }
+      hideVideoBufferOverlay();
       const video = document.getElementById('lb-video');
       if (video) {
         video.pause();
         video.removeAttribute('src');
+        video.removeAttribute('poster');
         video.load();
         video.classList.add('hidden');
       }
@@ -3095,10 +3197,8 @@
               const video = document.getElementById('lb-video');
               const wrap = document.getElementById('lb-transcode-wrap');
               wrap.classList.add('hidden');
-              video.classList.remove('hidden');
               const streamSep = current.stream_url.includes('?') ? '&' : '?';
-              video.src = `${current.stream_url}${streamSep}_t=${Date.now()}`;
-              video.play().catch(() => {});
+              startPrebufferedVideoPlayback(video, `${current.stream_url}${streamSep}_t=${Date.now()}`, current.preview);
             } else if (data.status === 'error') {
               clearInterval(transcodePollTimer);
               transcodePollTimer = null;
@@ -3132,20 +3232,16 @@
         badge.textContent = item.is_native_video ? 'VIDEO' : 'TRANSCODE';
 
         if (item.is_native_video) {
-          video.classList.remove('hidden');
           wrap.classList.add('hidden');
-          video.src = item.stream_url;
-          video.play().catch(() => {});
+          startPrebufferedVideoPlayback(video, item.stream_url, item.preview);
         } else {
           try {
             const res = await fetch(`/api/video/status/${encodeURIComponent(item.path)}?lib=${encodeURIComponent(currentLibraryId)}`);
             if (res.ok) {
               const data = await res.json();
               if (data.status === 'ready') {
-                video.classList.remove('hidden');
                 wrap.classList.add('hidden');
-                video.src = item.stream_url;
-                video.play().catch(() => {});
+                startPrebufferedVideoPlayback(video, item.stream_url, item.preview);
               } else if (data.status === 'processing') {
                 video.classList.add('hidden');
                 wrap.classList.remove('hidden');
@@ -3280,10 +3376,15 @@
 
       if (video) {
         video.addEventListener('error', () => {
+          hideVideoBufferOverlay();
           handleVideoUnsupportedFallback();
+        });
+        video.addEventListener('playing', () => {
+          hideVideoBufferOverlay();
         });
         video.addEventListener('loadedmetadata', () => {
           if (video.videoWidth === 0 && video.videoHeight === 0) {
+            hideVideoBufferOverlay();
             handleVideoUnsupportedFallback();
           }
         });
@@ -3582,9 +3683,18 @@
       if (!listEl) return;
       const canDelete = adminLibraries.length > 1;
       listEl.innerHTML = adminLibraries.map(lib => {
-        const safeId = lib.id.replace(/'/g, "\\'");
-        const safeName = lib.name.replace(/'/g, "\\'");
-        const safePath = lib.path.replace(/'/g, "\\'");
+        const safeId = encodeURIComponent(lib.id);
+        const mMode = lib.media_mode || 'all';
+        let modeBadgeText = t('lib_mode_all');
+        let modeBadgeClass = 'bg-stone-200 text-stone-700 dark:bg-stone-800 dark:text-stone-300';
+        if (mMode === 'photo') {
+          modeBadgeText = t('lib_mode_photo');
+          modeBadgeClass = 'bg-sky-100 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300';
+        } else if (mMode === 'video') {
+          modeBadgeText = t('lib_mode_video');
+          modeBadgeClass = 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300';
+        }
+        const modeBadge = `<span class="text-[10px] uppercase ${modeBadgeClass} px-1.5 py-0.5 rounded-sm">${modeBadgeText}</span>`;
         const statusBadge = lib.exists
           ? `<span class="text-[10px] uppercase bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 px-1.5 py-0.5 rounded-sm">${t('lib_status_ok')}</span>`
           : `<span class="text-[10px] uppercase bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300 px-1.5 py-0.5 rounded-sm">${t('lib_status_missing')}</span>`;
@@ -3597,23 +3707,40 @@
               <span class="font-semibold text-xs truncate">${lib.name}</span>
               <span class="text-xs font-mono text-stone-500 dark:text-stone-400 bg-stone-200/70 dark:bg-stone-800 px-1.5 py-0.5 truncate">${lib.path}</span>
               ${resolvedNote}
+              ${modeBadge}
               ${statusBadge}
             </div>
             <div class="flex items-center space-x-3 shrink-0">
-              <button type="button" onclick="editLibraryPrompt('${safeId}', '${safeName}', '${safePath}')" class="text-stone-600 dark:text-stone-300 hover:underline text-xs">${t('btn_edit')}</button>
-              ${canDelete ? `<button type="button" onclick="deleteLibrary('${safeId}', '${safeName}')" class="text-red-600 hover:underline text-xs">${t('btn_delete')}</button>` : ''}
+              <button type="button" onclick="editLibraryById('${safeId}')" class="text-stone-600 dark:text-stone-300 hover:underline text-xs">${t('btn_edit')}</button>
+              ${canDelete ? `<button type="button" onclick="deleteLibraryById('${safeId}')" class="text-red-600 hover:underline text-xs">${t('btn_delete')}</button>` : ''}
             </div>
           </div>
         `;
       }).join('');
     }
 
-    function editLibraryPrompt(id, name, path) {
+    function editLibraryById(encId) {
+      const id = decodeURIComponent(encId);
+      const lib = adminLibraries.find(l => l.id === id);
+      if (!lib) return;
+      editLibraryPrompt(lib.id, lib.name, lib.path, lib.media_mode || 'all');
+    }
+
+    function deleteLibraryById(encId) {
+      const id = decodeURIComponent(encId);
+      const lib = adminLibraries.find(l => l.id === id);
+      if (!lib) return;
+      deleteLibrary(lib.id, lib.name);
+    }
+
+    function editLibraryPrompt(id, name, path, mediaMode = 'all') {
       document.getElementById('edit-lib-id').value = id;
       const nameInput = document.getElementById('edit-lib-name');
       const pathInput = document.getElementById('edit-lib-path');
+      const modeSelect = document.getElementById('edit-lib-media-mode');
       nameInput.value = name;
       pathInput.value = path;
+      if (modeSelect) modeSelect.value = mediaMode || 'all';
       const cancelBtn = document.getElementById('btn-cancel-lib-edit');
       if (cancelBtn) cancelBtn.classList.remove('hidden');
       nameInput.focus();
@@ -3624,6 +3751,8 @@
       document.getElementById('edit-lib-id').value = '';
       document.getElementById('edit-lib-name').value = '';
       document.getElementById('edit-lib-path').value = '';
+      const modeSelect = document.getElementById('edit-lib-media-mode');
+      if (modeSelect) modeSelect.value = 'all';
       document.getElementById('btn-cancel-lib-edit').classList.add('hidden');
     }
 
@@ -3632,12 +3761,13 @@
       const id = document.getElementById('edit-lib-id').value.trim() || null;
       const name = document.getElementById('edit-lib-name').value.trim();
       const path = document.getElementById('edit-lib-path').value.trim();
+      const media_mode = document.getElementById('edit-lib-media-mode')?.value || 'all';
       if (!name || !path) return;
 
       const res = await fetch('/api/libraries', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id, name, path })
+        body: JSON.stringify({ id, name, path, media_mode })
       });
       if (res.ok) {
         const data = await res.json().catch(() => ({}));
@@ -4121,7 +4251,8 @@
         presetsEl.innerHTML = `<span class="text-stone-500">${t('exports_detected_dirs')}</span> ` +
           st.available_export_dirs.map(d => {
             const isCur = d === st.exports_dir;
-            return `<button type="button" onclick="saveExportDirSetting('${d.replace(/'/g, "\\'")}')" class="font-mono px-1.5 py-0.5 border ${isCur ? 'border-stone-800 dark:border-stone-200 bg-stone-200 dark:bg-stone-800 font-semibold' : 'border-stone-300 dark:border-stone-700 hover:border-stone-600'} transition">${d}</button>`;
+            const encD = encodeURIComponent(d);
+            return `<button type="button" onclick="saveExportDirSetting(decodeURIComponent('${encD}'))" class="font-mono px-1.5 py-0.5 border ${isCur ? 'border-stone-800 dark:border-stone-200 bg-stone-200 dark:bg-stone-800 font-semibold' : 'border-stone-300 dark:border-stone-700 hover:border-stone-600'} transition">${d}</button>`;
           }).join('');
       }
 

@@ -90,9 +90,25 @@ def _resolve_exports_path(raw_path_str: str) -> Path:
     if cleaned.startswith("~"):
         cleaned = os.path.expanduser(cleaned)
     raw_path = Path(cleaned)
+
+    # 1. If the path is inside CACHE_DIR or its parent directory already exists (e.g. /cache/exports), keep it as-is
+    try:
+        resolved_cand = raw_path.resolve()
+        if resolved_cand == CACHE_DIR or CACHE_DIR in resolved_cand.parents:
+            return resolved_cand
+    except OSError:
+        pass
+
     direct = _try_case_insensitive_dir(raw_path)
     if direct is not None:
         return direct
+
+    try:
+        if raw_path.parent.exists() and raw_path.parent.is_dir():
+            return raw_path.resolve()
+    except OSError:
+        pass
+
     norm_posix = cleaned.replace("\\", "/")
     lower_posix = norm_posix.lower().rstrip("/")
     if lower_posix.endswith("/exports") or lower_posix.endswith("/export"):
@@ -147,9 +163,12 @@ IGNORED_SYSTEM_DIRS = {
 }
 
 SUPPORTED_NATIVE_VIDEO_EXTS = {".mp4", ".m4v", ".webm", ".mov"}
-SUPPORTED_TRANSCODE_VIDEO_EXTS = {".mkv", ".avi", ".wmv", ".flv", ".mts", ".m2ts", ".ts", ".3gp"}
+SUPPORTED_TRANSCODE_VIDEO_EXTS = {".mkv", ".avi", ".wmv", ".flv", ".mts", ".m2ts", ".ts", ".3gp", ".vob", ".iso"}
 SUPPORTED_VIDEO_EXTS = SUPPORTED_NATIVE_VIDEO_EXTS | SUPPORTED_TRANSCODE_VIDEO_EXTS
 SUPPORTED_MEDIA_EXTS = SUPPORTED_IMAGE_EXTS | SUPPORTED_VIDEO_EXTS
+
+FOLDER_COVER_STEMS = {"cover", "poster", "folder", "thumb", "artwork", "front", "default"}
+DISC_INTERNAL_DIRS = {"video_ts", "audio_ts", "bdmv", "certificate", "adv_obj", "clipinf", "playlist", "stream", "auxdata", "meta", "bdjo", "jar", "backup"}
 
 video_transcode_status = {}  # {hash_str: {"status": "processing"|"ready"|"error", "progress": int, "error": str}}
 video_transcode_lock = threading.Lock()
@@ -204,7 +223,8 @@ def default_libraries_list() -> list:
         {
             "id": "default",
             "name": "Основной архив",
-            "path": str(PHOTOS_DIR)
+            "path": str(PHOTOS_DIR),
+            "media_mode": "all"
         }
     ]
 
@@ -423,6 +443,16 @@ def get_library_root(lib_id: Optional[str] = "default", db: Optional[dict] = Non
     return lid, root_path, found.get("name", lid)
 
 
+def get_library_media_mode(lib_id: Optional[str] = "default", db: Optional[dict] = None) -> str:
+    libs = get_libraries_list(db)
+    target_id = (lib_id or "default").strip() or "default"
+    for lib in libs:
+        if lib.get("id") == target_id:
+            m = (lib.get("media_mode") or "all").strip().lower()
+            return m if m in ("all", "photo", "video") else "all"
+    return "all"
+
+
 def _is_ignored_dir_name(dname: str, ex_masks: Optional[list] = None) -> bool:
     if not dname or dname.startswith("."):
         return True
@@ -566,16 +596,208 @@ def is_valid_video(p: Path, excluded_exts: set = None, excluded_masks: list = No
     return p.suffix.lower() in SUPPORTED_VIDEO_EXTS
 
 
+def _find_folder_cover(folder: Path) -> Optional[Path]:
+    """Find a folder-wide cover image (e.g. cover.jpg, cover.jpeg, poster.jpg, folder.jpg) in folder."""
+    if not folder or not folder.exists():
+        return None
+    priority_stems = ["cover", "poster", "folder", "thumb", "artwork", "front", "default"]
+    priority_exts = [".jpg", ".jpeg", ".png", ".webp", ".jfif"]
+    found_by_stem: dict[str, list[Path]] = {}
+    try:
+        with os.scandir(folder) as it:
+            for entry in it:
+                if not entry.is_file(follow_symlinks=True) or entry.name.startswith("."):
+                    continue
+                p = Path(entry.path)
+                ext = p.suffix.lower()
+                if ext not in SUPPORTED_IMAGE_EXTS:
+                    continue
+                stem_l = p.stem.lower()
+                if stem_l in FOLDER_COVER_STEMS:
+                    found_by_stem.setdefault(stem_l, []).append(p)
+    except OSError:
+        return None
+
+    for st in priority_stems:
+        candidates = found_by_stem.get(st)
+        if candidates:
+            candidates.sort(key=lambda x: (priority_exts.index(x.suffix.lower()) if x.suffix.lower() in priority_exts else 99, x.name.lower()))
+            return candidates[0]
+    return None
+
+
 def find_companion_poster(video_path: Path) -> Optional[Path]:
+    """
+    Resolve poster image for a video file or DVD/BD stream file:
+    1. Exact stem match in the video's folder (e.g. Movie.jpg for Movie.mp4)
+       or parent movie folder for VIDEO_TS / BDMV streams.
+    2. Folder-wide cover image (cover.jpg, cover.jpeg, poster.jpg, folder.jpg) in the folder
+       (or parent movie folder for VIDEO_TS / BDMV).
+    """
     parent = video_path.parent
     stem_lower = video_path.stem.lower()
-    try:
-        for child in parent.iterdir():
-            if child.is_file() and child.stem.lower() == stem_lower and child.suffix.lower() in SUPPORTED_IMAGE_EXTS:
-                return child
-    except Exception:
-        pass
+    priority_exts = [".jpg", ".jpeg", ".png", ".webp", ".jfif"]
+
+    # Check if this is inside VIDEO_TS or BDMV/STREAM
+    movie_root = _get_disc_movie_root(video_path)
+    search_dirs = [parent]
+    if movie_root and movie_root != parent:
+        search_dirs = [movie_root, parent]
+
+    # 1. Exact stem match (or movie folder name match for disc folders)
+    target_stems = [stem_lower]
+    if movie_root:
+        target_stems.insert(0, movie_root.name.lower())
+
+    for s_dir in search_dirs:
+        exact_matches = []
+        try:
+            with os.scandir(s_dir) as it:
+                for entry in it:
+                    if not entry.is_file(follow_symlinks=True) or entry.name.startswith("."):
+                        continue
+                    cp = Path(entry.path)
+                    if cp.suffix.lower() in SUPPORTED_IMAGE_EXTS and cp.stem.lower() in target_stems:
+                        exact_matches.append(cp)
+        except OSError:
+            pass
+        if exact_matches:
+            exact_matches.sort(key=lambda x: (
+                target_stems.index(x.stem.lower()),
+                priority_exts.index(x.suffix.lower()) if x.suffix.lower() in priority_exts else 99
+            ))
+            return exact_matches[0]
+
+    # 2. Folder-wide cover (cover.jpg / poster.jpg / folder.jpg)
+    for s_dir in search_dirs:
+        fc = _find_folder_cover(s_dir)
+        if fc is not None:
+            return fc
+
     return None
+
+
+def _get_disc_movie_root(p: Path) -> Optional[Path]:
+    """If p is inside VIDEO_TS or BDMV(/STREAM), return the enclosing movie folder."""
+    parent_name = p.parent.name.lower()
+    if parent_name == "video_ts":
+        return p.parent.parent
+    if parent_name == "stream" and p.parent.parent.name.lower() == "bdmv":
+        return p.parent.parent.parent
+    if parent_name == "bdmv":
+        return p.parent.parent
+    return None
+
+
+def _find_dvd_main_vobs(video_ts_dir: Path) -> list[Path]:
+    """
+    Given a VIDEO_TS folder (or a folder containing VTS_xx_x.VOB files),
+    group VTS_XX_1..9.VOB title sets (excluding menu _0.VOB and VIDEO_TS.VOB)
+    and return the ordered list of VOB files for the main (largest) movie title set.
+    """
+    vts_groups: dict[str, list[tuple[int, Path, int]]] = {}
+    fallback_vobs: list[tuple[int, Path]] = []
+    vts_re = re.compile(r"^vts_(\d+)_(\d+)\.vob$", re.IGNORECASE)
+    try:
+        with os.scandir(video_ts_dir) as it:
+            for entry in it:
+                if not entry.is_file(follow_symlinks=True) or entry.name.startswith("."):
+                    continue
+                if not entry.name.lower().endswith(".vob"):
+                    continue
+                fp = Path(entry.path)
+                try:
+                    sz = entry.stat().st_size
+                except OSError:
+                    sz = 0
+                m = vts_re.match(entry.name)
+                if m:
+                    title_num = m.group(1)
+                    part_num = int(m.group(2))
+                    if part_num == 0:
+                        # _0.VOB is the DVD menu for this title set
+                        continue
+                    vts_groups.setdefault(title_num, []).append((part_num, fp, sz))
+                elif entry.name.lower() != "video_ts.vob":
+                    fallback_vobs.append((sz, fp))
+    except OSError:
+        return []
+
+    if vts_groups:
+        # Pick the title set with the largest total byte size
+        best_title = max(vts_groups.keys(), key=lambda k: sum(x[2] for x in vts_groups[k]))
+        parts = sorted(vts_groups[best_title], key=lambda x: x[0])
+        return [x[1] for x in parts]
+
+    if fallback_vobs:
+        fallback_vobs.sort(key=lambda x: x[0], reverse=True)
+        return [fallback_vobs[0][1]]
+    return []
+
+
+def _find_bdmv_main_stream(bdmv_dir: Path) -> list[Path]:
+    """
+    Given a BDMV folder (or STREAM folder), locate the main movie .m2ts/.mts stream.
+    """
+    stream_dir = bdmv_dir
+    if bdmv_dir.name.lower() == "bdmv":
+        for sub in ("STREAM", "stream"):
+            cand = bdmv_dir / sub
+            if cand.exists() and cand.is_dir():
+                stream_dir = cand
+                break
+    streams: list[tuple[int, Path]] = []
+    try:
+        with os.scandir(stream_dir) as it:
+            for entry in it:
+                if not entry.is_file(follow_symlinks=True) or entry.name.startswith("."):
+                    continue
+                low = entry.name.lower()
+                if low.endswith(".m2ts") or low.endswith(".mts"):
+                    try:
+                        sz = entry.stat().st_size
+                    except OSError:
+                        sz = 0
+                    streams.append((sz, Path(entry.path)))
+    except OSError:
+        return []
+    if not streams:
+        return []
+    # Main movie stream on Blu-ray/AVCHD is the largest m2ts file (or main feature)
+    streams.sort(key=lambda x: x[0], reverse=True)
+    return [streams[0][1]]
+
+
+def resolve_video_playback_parts(orig_path: Path) -> list[Path]:
+    """
+    If orig_path is the first VOB of a DVD title set (e.g. VTS_01_1.VOB),
+    return all sequential VOB segments [VTS_01_1.VOB, VTS_01_2.VOB, ...] so they
+    can be seamlessly concatenated as one continuous movie.
+    """
+    name_low = orig_path.name.lower()
+    m = re.match(r"^vts_(\d+)_(\d+)\.vob$", name_low)
+    if m:
+        title_num = m.group(1)
+        parent = orig_path.parent
+        parts: list[tuple[int, Path]] = []
+        vts_re = re.compile(rf"^vts_{re.escape(title_num)}_(\d+)\.vob$", re.IGNORECASE)
+        try:
+            with os.scandir(parent) as it:
+                for entry in it:
+                    if not entry.is_file(follow_symlinks=True):
+                        continue
+                    pm = vts_re.match(entry.name)
+                    if pm:
+                        pnum = int(pm.group(1))
+                        if pnum > 0:
+                            parts.append((pnum, Path(entry.path)))
+        except OSError:
+            pass
+        if parts:
+            parts.sort(key=lambda x: x[0])
+            return [x[1] for x in parts]
+    return [orig_path]
+
 
 
 def create_token(username: str, role: str) -> str:
@@ -682,10 +904,23 @@ def user_can_access_image(user: dict, img_rel_path: str, lib_id: str = "default"
         return False
     if user["role"] == "admin":
         return True
-    parent_album = str(Path(img_rel_path).parent.as_posix())
+    p_obj = Path(img_rel_path)
+    parent_album = str(p_obj.parent.as_posix())
     if parent_album in (".", ""):
         parent_album = ROOT_ALBUM_KEY
-    return user_can_access_album(user, parent_album, lib_id)
+    if user_can_access_album(user, parent_album, lib_id):
+        return True
+    # Also allow if the file is inside a VIDEO_TS or BDMV/STREAM subfolder of an allowed album
+    p_parts = p_obj.parts
+    if len(p_parts) >= 2 and p_parts[-2].lower() == "video_ts":
+        enc = "/".join(p_parts[:-2]) or ROOT_ALBUM_KEY
+        if user_can_access_album(user, enc, lib_id):
+            return True
+    if len(p_parts) >= 3 and p_parts[-2].lower() == "stream" and p_parts[-3].lower() == "bdmv":
+        enc = "/".join(p_parts[:-3]) or ROOT_ALBUM_KEY
+        if user_can_access_album(user, enc, lib_id):
+            return True
+    return False
 
 
 def _get_thumb_qualities(db: Optional[dict] = None) -> tuple[int, int]:
@@ -695,10 +930,84 @@ def _get_thumb_qualities(db: Optional[dict] = None) -> tuple[int, int]:
     return q400, q1200
 
 
+def _list_iso_main_streams(iso_path: Path) -> list[tuple[str, int]]:
+    """
+    List internal file paths inside an ISO image using 7z (p7zip) and return
+    the ordered list of (internal_path, size_bytes) for the main DVD VOB title set
+    or main Blu-ray M2TS stream.
+    """
+    if not shutil.which("7z"):
+        return []
+    try:
+        proc = subprocess.run(
+            ["7z", "l", "-slt", str(iso_path)],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=15
+        )
+        if proc.returncode != 0:
+            return []
+    except Exception:
+        return []
+
+    entries: list[tuple[str, int]] = []
+    cur_path = ""
+    cur_size = 0
+    for line in proc.stdout.splitlines():
+        line_s = line.strip()
+        if line_s.startswith("Path = "):
+            cur_path = line_s[7:].strip().replace("\\", "/")
+            cur_size = 0
+        elif line_s.startswith("Size = "):
+            try:
+                cur_size = int(line_s[7:].strip())
+            except ValueError:
+                cur_size = 0
+            if cur_path and cur_size > 0:
+                entries.append((cur_path, cur_size))
+
+    vts_groups: dict[str, list[tuple[int, str, int]]] = {}
+    bd_streams: list[tuple[int, str]] = []
+    vts_re = re.compile(r"(?:^|/)vts_(\d+)_(\d+)\.vob$", re.IGNORECASE)
+    for ipath, isize in entries:
+        low = ipath.lower()
+        m = vts_re.search(low)
+        if m:
+            t_num = m.group(1)
+            p_num = int(m.group(2))
+            if p_num > 0:
+                vts_groups.setdefault(t_num, []).append((p_num, ipath, isize))
+        elif low.endswith(".m2ts") or low.endswith(".mts"):
+            bd_streams.append((isize, ipath))
+
+    if vts_groups:
+        best_t = max(vts_groups.keys(), key=lambda k: sum(x[2] for x in vts_groups[k]))
+        parts = sorted(vts_groups[best_t], key=lambda x: x[0])
+        return [(x[1], x[2]) for x in parts]
+    if bd_streams:
+        bd_streams.sort(key=lambda x: x[0], reverse=True)
+        return [(bd_streams[0][1], bd_streams[0][0])]
+    return []
+
+
+def _compute_thumb_cache_key(orig_path: Path, stat_mtime: float, target_size: int) -> bytes:
+    ext = orig_path.suffix.lower()
+    poster_mtime_part = ""
+    if ext in SUPPORTED_VIDEO_EXTS:
+        poster = find_companion_poster(orig_path)
+        if poster and poster.exists():
+            try:
+                poster_mtime_part = f"_p{int(poster.stat().st_mtime)}"
+            except OSError:
+                pass
+    return f"{orig_path}_{stat_mtime}{poster_mtime_part}_{target_size}".encode("utf-8")
+
+
 def generate_cached_thumb(orig_path: Path, size: int = 400, quality: Optional[int] = None) -> Path:
     target_size = 1200 if size >= 1000 else 400
     stat = orig_path.stat()
-    cache_key = f"{orig_path}_{stat.st_mtime}_{target_size}".encode("utf-8")
+    cache_key = _compute_thumb_cache_key(orig_path, stat.st_mtime, target_size)
     hash_name = f"{hashlib.md5(cache_key).hexdigest()}_{target_size}.webp"
     cache_file = CACHE_DIR / hash_name[:2] / hash_name
 
@@ -734,23 +1043,57 @@ def generate_cached_thumb(orig_path: Path, size: int = 400, quality: Optional[in
                         target_ss = 4.0
 
                     frame_img = None
-                    for attempt_ss in [target_ss, 0.0]:
-                        try:
-                            cmd = [
-                                "ffmpeg",
-                                "-ss", f"{attempt_ss:.2f}",
-                                "-i", str(orig_path),
-                                "-vframes", "1",
-                                "-f", "image2",
-                                "-vcodec", "png",
-                                "pipe:1"
-                            ]
-                            proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=20)
-                            if proc.returncode == 0 and len(proc.stdout) > 0:
-                                frame_img = Image.open(BytesIO(proc.stdout))
-                                break
-                        except Exception:
-                            continue
+                    if ext == ".iso":
+                        iso_streams = _list_iso_main_streams(orig_path)
+                        if iso_streams and shutil.which("7z"):
+                            first_internal = iso_streams[0][0]
+                            try:
+                                p7z = subprocess.Popen(
+                                    ["7z", "e", "-so", str(orig_path), first_internal],
+                                    stdout=subprocess.PIPE,
+                                    stderr=subprocess.DEVNULL
+                                )
+                                cmd = [
+                                    "ffmpeg",
+                                    "-ss", "4.00",
+                                    "-i", "pipe:0",
+                                    "-vframes", "1",
+                                    "-f", "image2",
+                                    "-vcodec", "png",
+                                    "pipe:1"
+                                ]
+                                proc = subprocess.run(cmd, stdin=p7z.stdout, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=25)
+                                try:
+                                    p7z.kill()
+                                except Exception:
+                                    pass
+                                if proc.returncode == 0 and len(proc.stdout) > 0:
+                                    frame_img = Image.open(BytesIO(proc.stdout))
+                            except Exception:
+                                pass
+
+                    if frame_img is None:
+                        for attempt_ss in [target_ss, 0.0]:
+                            try:
+                                cmd = [
+                                    "ffmpeg",
+                                    "-ss", f"{attempt_ss:.2f}",
+                                    "-i", str(orig_path),
+                                    "-vframes", "1",
+                                    "-f", "image2",
+                                    "-vcodec", "png",
+                                    "pipe:1"
+                                ]
+                                proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=20)
+                                if proc.returncode == 0 and len(proc.stdout) > 0:
+                                    frame_img = Image.open(BytesIO(proc.stdout))
+                                    break
+                            except Exception:
+                                continue
+
+                    if frame_img is None and ext == ".iso":
+                        # Fallback placeholder thumbnail for ISO disc if no cover and stream extraction didn't yield a frame
+                        frame_img = Image.new("RGB", (target_size, int(target_size * 0.75)), color=(36, 36, 36))
 
                     if frame_img is not None:
                         frame_img = ImageOps.exif_transpose(frame_img)
@@ -821,10 +1164,11 @@ def format_file_size(size_bytes: int) -> str:
 
 def extract_video_metadata(video_path: Path) -> tuple[dict, bool]:
     cache = load_video_meta_cache()
+    parts = resolve_video_playback_parts(video_path)
     try:
         stat = video_path.stat()
         mtime = int(stat.st_mtime)
-        size = stat.st_size
+        size = sum(p.stat().st_size for p in parts if p.exists())
     except Exception:
         mtime = 0
         size = 0
@@ -834,37 +1178,68 @@ def extract_video_metadata(video_path: Path) -> tuple[dict, bool]:
     if cached and cached.get("mtime") == mtime:
         return cached.get("data", {}), False
 
+    ext_low = video_path.suffix.lower()
+    is_dvd_vob = ext_low == ".vob" and len(parts) >= 1 and _get_disc_movie_root(video_path) is not None
+    is_bd_m2ts = ext_low in (".m2ts", ".mts") and _get_disc_movie_root(video_path) is not None
+    container_label = "DVD" if is_dvd_vob else ("BLU-RAY" if is_bd_m2ts else video_path.suffix.lstrip(".").upper())
+
     meta = {
         "duration": 0.0,
-        "duration_str": "00:00",
+        "duration_str": "DISC" if ext_low == ".iso" else "00:00",
         "width": 0,
         "height": 0,
         "resolution": "",
         "video_codec": "",
         "audio_codec": "",
-        "container": video_path.suffix.lstrip(".").upper(),
+        "container": container_label,
         "size_str": format_file_size(size),
         "sort_date": ""
     }
 
     try:
-        cmd = [
-            "ffprobe",
-            "-v", "error",
-            "-show_entries", "format=duration,size,tags:stream=width,height,codec_name,codec_type",
-            "-of", "json",
-            str(video_path)
-        ]
-        proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=12)
-        if proc.returncode == 0:
-            parsed = json.loads(proc.stdout)
-            fmt = parsed.get("format", {})
-            try:
-                dur = float(fmt.get("duration", 0) or 0)
-            except Exception:
-                dur = 0.0
-            meta["duration"] = dur
-            total_sec = int(round(dur))
+        total_dur = 0.0
+        probe_targets = parts if len(parts) > 1 else [video_path]
+        for idx, pt in enumerate(probe_targets):
+            cmd = [
+                "ffprobe",
+                "-v", "error",
+                "-show_entries", "format=duration,size,tags:stream=width,height,codec_name,codec_type",
+                "-of", "json",
+                str(pt)
+            ]
+            proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=12)
+            if proc.returncode == 0:
+                parsed = json.loads(proc.stdout)
+                fmt = parsed.get("format", {})
+                try:
+                    dur = float(fmt.get("duration", 0) or 0)
+                except Exception:
+                    dur = 0.0
+                total_dur += dur
+
+                if idx == 0:
+                    tags = fmt.get("tags", {})
+                    creation_time = tags.get("creation_time") or tags.get("date")
+                    if creation_time:
+                        clean_date = re.sub(r"[T\s]", " ", creation_time[:19]).replace(":", "-", 2)
+                        meta["sort_date"] = clean_date
+
+                    for st in parsed.get("streams", []):
+                        ctype = st.get("codec_type")
+                        if ctype == "video" and not meta["video_codec"]:
+                            meta["video_codec"] = (st.get("codec_name") or "").upper()
+                            w = st.get("width")
+                            h = st.get("height")
+                            if w and h:
+                                meta["width"] = int(w)
+                                meta["height"] = int(h)
+                                meta["resolution"] = f"{w}×{h}"
+                        elif ctype == "audio" and not meta["audio_codec"]:
+                            meta["audio_codec"] = (st.get("codec_name") or "").upper()
+
+        if total_dur > 0:
+            meta["duration"] = total_dur
+            total_sec = int(round(total_dur))
             mins = total_sec // 60
             secs = total_sec % 60
             if mins >= 60:
@@ -873,25 +1248,6 @@ def extract_video_metadata(video_path: Path) -> tuple[dict, bool]:
                 meta["duration_str"] = f"{hours:02d}:{mins:02d}:{secs:02d}"
             else:
                 meta["duration_str"] = f"{mins:02d}:{secs:02d}"
-
-            tags = fmt.get("tags", {})
-            creation_time = tags.get("creation_time") or tags.get("date")
-            if creation_time:
-                clean_date = re.sub(r"[T\s]", " ", creation_time[:19]).replace(":", "-", 2)
-                meta["sort_date"] = clean_date
-
-            for st in parsed.get("streams", []):
-                ctype = st.get("codec_type")
-                if ctype == "video" and not meta["video_codec"]:
-                    meta["video_codec"] = (st.get("codec_name") or "").upper()
-                    w = st.get("width")
-                    h = st.get("height")
-                    if w and h:
-                        meta["width"] = int(w)
-                        meta["height"] = int(h)
-                        meta["resolution"] = f"{w}×{h}"
-                elif ctype == "audio" and not meta["audio_codec"]:
-                    meta["audio_codec"] = (st.get("codec_name") or "").upper()
     except Exception:
         pass
 
@@ -923,7 +1279,7 @@ def range_file_response(request: Request, file_path: Path, media_type: str = "vi
         "Cache-Control": "public, max-age=3600",
     }
 
-    def iter_file(path: Path, offset: int, length: int, chunk_size: int = 256 * 1024):
+    def iter_file(path: Path, offset: int, length: int, chunk_size: int = 1024 * 1024):
         with open(path, "rb") as f:
             f.seek(offset)
             remaining = length
@@ -994,23 +1350,76 @@ def transcode_video_worker(orig_path: Path, output_file: Path, transcode_id: str
             except Exception:
                 pass
 
-        cmd = [
-            "ffmpeg",
-            "-y",
-            "-i", str(orig_path),
-            "-vf", "scale='min(1920,iw)':-2",
-            "-c:v", "libx264",
-            "-preset", "fast",
-            "-crf", "23",
-            "-c:a", "aac",
-            "-b:a", "128k",
-            "-movflags", "+faststart",
-            str(temp_output)
-        ]
         with video_transcode_lock:
             video_transcode_status[transcode_id] = {"status": "processing", "progress": 10}
 
-        proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        ext_low = orig_path.suffix.lower()
+        if ext_low == ".iso":
+            iso_streams = _list_iso_main_streams(orig_path)
+            if iso_streams and shutil.which("7z"):
+                internal_paths = [x[0] for x in iso_streams]
+                p7z = subprocess.Popen(
+                    ["7z", "e", "-so", str(orig_path)] + internal_paths,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL
+                )
+                cmd = [
+                    "ffmpeg",
+                    "-y",
+                    "-i", "pipe:0",
+                    "-vf", "scale='min(1920,iw)':-2",
+                    "-c:v", "libx264",
+                    "-preset", "fast",
+                    "-crf", "23",
+                    "-c:a", "aac",
+                    "-b:a", "128k",
+                    "-movflags", "+faststart",
+                    str(temp_output)
+                ]
+                proc = subprocess.run(cmd, stdin=p7z.stdout, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                try:
+                    p7z.wait(timeout=5)
+                except Exception:
+                    try:
+                        p7z.kill()
+                    except Exception:
+                        pass
+            else:
+                cmd = [
+                    "ffmpeg",
+                    "-y",
+                    "-i", str(orig_path),
+                    "-vf", "scale='min(1920,iw)':-2",
+                    "-c:v", "libx264",
+                    "-preset", "fast",
+                    "-crf", "23",
+                    "-c:a", "aac",
+                    "-b:a", "128k",
+                    "-movflags", "+faststart",
+                    str(temp_output)
+                ]
+                proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        else:
+            parts = resolve_video_playback_parts(orig_path)
+            if len(parts) > 1:
+                input_arg = "concat:" + "|".join(str(p) for p in parts)
+            else:
+                input_arg = str(orig_path)
+            cmd = [
+                "ffmpeg",
+                "-y",
+                "-i", input_arg,
+                "-vf", "scale='min(1920,iw)':-2",
+                "-c:v", "libx264",
+                "-preset", "fast",
+                "-crf", "23",
+                "-c:a", "aac",
+                "-b:a", "128k",
+                "-movflags", "+faststart",
+                str(temp_output)
+            ]
+            proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
         if proc.returncode == 0 and temp_output.exists() and temp_output.stat().st_size > 0:
             temp_output.replace(output_file)
             with video_transcode_lock:
@@ -1144,6 +1553,7 @@ class LibraryUpsertRequest(BaseModel):
     id: Optional[str] = None
     name: str
     path: str
+    media_mode: str = "all"
 
 
 class UserUpsertRequest(BaseModel):
@@ -1294,9 +1704,12 @@ def _format_libraries_response(db: dict, user: dict) -> list:
 
         raw_path_str = lib.get("path", str(PHOTOS_DIR))
         resolved_p = _resolve_library_path(raw_path_str, lid)
+        raw_mode = (lib.get("media_mode") or "all").strip().lower()
+        media_mode = raw_mode if raw_mode in ("all", "photo", "video") else "all"
         item = {
             "id": lid,
-            "name": lib.get("name", lid)
+            "name": lib.get("name", lid),
+            "media_mode": media_mode
         }
         if user["role"] == "admin":
             item["path"] = raw_path_str
@@ -1321,6 +1734,8 @@ def save_library(req: LibraryUpsertRequest, user: dict = Depends(get_current_use
         raise HTTPException(status_code=403, detail="Admin only")
     name = req.name.strip()
     path_str = req.path.strip()
+    raw_mode = (req.media_mode or "all").strip().lower()
+    media_mode = raw_mode if raw_mode in ("all", "photo", "video") else "all"
     if not name or not path_str:
         raise HTTPException(status_code=400, detail="Name and path are required")
 
@@ -1334,10 +1749,11 @@ def save_library(req: LibraryUpsertRequest, user: dict = Depends(get_current_use
             if lib.get("id") == target_id:
                 lib["name"] = name
                 lib["path"] = path_str
+                lib["media_mode"] = media_mode
                 updated = True
                 break
         if not updated:
-            libs.append({"id": target_id, "name": name, "path": path_str})
+            libs.append({"id": target_id, "name": name, "path": path_str, "media_mode": media_mode})
         saved_id = target_id
     else:
         slug = re.sub(r"[^a-zA-Z0-9_-]", "", name.lower().replace(" ", "_"))
@@ -1349,7 +1765,7 @@ def save_library(req: LibraryUpsertRequest, user: dict = Depends(get_current_use
         while candidate in existing_ids:
             candidate = f"{slug}_{counter}"
             counter += 1
-        libs.append({"id": candidate, "name": name, "path": path_str})
+        libs.append({"id": candidate, "name": name, "path": path_str, "media_mode": media_mode})
         saved_id = candidate
 
     db.setdefault("settings", {})["libraries"] = libs
@@ -1469,8 +1885,10 @@ def _collect_valid_cache_keys(db: dict) -> tuple[bool, set[str], set[str], dict[
                 p_str = str(p)
                 valid_paths_mtime[p_str] = int(st.st_mtime)
                 for sz in (400, 1200):
-                    ck = f"{p_str}_{st.st_mtime}_{sz}".encode("utf-8")
+                    ck = _compute_thumb_cache_key(p, st.st_mtime, sz)
                     valid_thumbs.add(f"{hashlib.md5(ck).hexdigest()}_{sz}.webp")
+                    ck_legacy = f"{p_str}_{st.st_mtime}_{sz}".encode("utf-8")
+                    valid_thumbs.add(f"{hashlib.md5(ck_legacy).hexdigest()}_{sz}.webp")
                 if ext in SUPPORTED_TRANSCODE_VIDEO_EXTS:
                     vck = f"{p_str}_{st.st_mtime}_1080p_v1".encode("utf-8")
                     valid_videos.add(f"{hashlib.md5(vck).hexdigest()}.mp4")
@@ -1767,6 +2185,7 @@ def run_all_thumbnails_task():
         if pregen_status["cancel_requested"]:
             break
         lid = lib.get("id", "default")
+        media_mode = get_library_media_mode(lid, db)
         try:
             _, lib_root, _ = get_library_root(lid, db)
         except Exception:
@@ -1777,23 +2196,19 @@ def run_all_thumbnails_task():
             if pregen_status["cancel_requested"]:
                 break
             current_dir = Path(root)
+            dirs[:] = [d for d in dirs if d.lower() not in DISC_INTERNAL_DIRS]
             if current_dir != lib_root:
+                if current_dir.name.lower() in DISC_INTERNAL_DIRS:
+                    dirs[:] = []
+                    continue
                 rel = current_dir.relative_to(lib_root).as_posix()
                 if is_folder_hidden(rel, hidden_folders, lid):
                     dirs[:] = []
                     continue
             elif is_folder_hidden(ROOT_ALBUM_KEY, hidden_folders, lid):
                 continue
-            dir_media = []
-            for f in files:
-                p = current_dir / f
-                if is_valid_media(p, ex_exts, ex_masks):
-                    dir_media.append(p)
-            v_stems = {p.stem.lower() for p in dir_media if p.suffix.lower() in SUPPORTED_VIDEO_EXTS}
-            for p in dir_media:
-                if p.suffix.lower() in SUPPORTED_IMAGE_EXTS and p.stem.lower() in v_stems:
-                    continue
-                all_images.append(p)
+            valid_items = _collect_album_valid_items(current_dir, ex_exts, ex_masks, media_mode)
+            all_images.extend(valid_items)
 
     with pregen_lock:
         pregen_status["total"] = len(all_images)
@@ -2091,6 +2506,10 @@ def update_exports_dir(req: ExportDirUpdateRequest, user: dict = Depends(get_cur
     db.setdefault("settings", {})["exports_dir"] = custom
     save_db(db)
     resolved = get_exports_dir(db)
+    try:
+        resolved.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        pass
     return {
         "status": "ok",
         "exports_dir": str(resolved),
@@ -2245,6 +2664,100 @@ def download_export_file(filename: str, user: dict = Depends(get_current_user)):
     )
 
 
+def _collect_album_valid_items(
+    target_dir: Path,
+    ex_exts: set,
+    ex_masks: list,
+    media_mode: str = "all"
+) -> list[Path]:
+    """
+    List valid media items for an album directory:
+    - Detects unpacked DVD (VIDEO_TS) and Blu-ray/AVCHD (BDMV) child directories
+      and represents each disc as a single entry (the main feature VOB / M2TS).
+    - Collapses direct VTS_xx_x.VOB files in target_dir into a single main VOB entry.
+    - Filters out companion poster images (exact stem match or cover.jpg / poster.jpg / folder.jpg)
+      when videos exist in the album.
+    - Enforces library media_mode ("all", "photo", "video").
+    """
+    raw_files: list[Path] = []
+    disc_items: list[Path] = []
+
+    if target_dir.name.lower() in DISC_INTERNAL_DIRS:
+        return []
+
+    try:
+        with os.scandir(target_dir) as it:
+            for entry in it:
+                try:
+                    if entry.name.startswith("."):
+                        continue
+                    if entry.is_dir(follow_symlinks=True):
+                        d_low = entry.name.lower()
+                        if d_low == "video_ts" and media_mode != "photo":
+                            vobs = _find_dvd_main_vobs(Path(entry.path))
+                            if vobs:
+                                disc_items.append(vobs[0])
+                        elif d_low == "bdmv" and media_mode != "photo":
+                            bds = _find_bdmv_main_stream(Path(entry.path))
+                            if bds:
+                                disc_items.append(bds[0])
+                        continue
+                    fp = Path(entry.path)
+                    if is_valid_media(fp, ex_exts, ex_masks, skip_is_file=True):
+                        if entry.is_file(follow_symlinks=True):
+                            raw_files.append(fp)
+                except OSError:
+                    continue
+    except OSError:
+        return []
+
+    # Check if there are direct VOB files in target_dir
+    direct_vobs = [f for f in raw_files if f.suffix.lower() == ".vob"]
+    if direct_vobs:
+        non_vobs = [f for f in raw_files if f.suffix.lower() != ".vob"]
+        main_vobs = _find_dvd_main_vobs(target_dir)
+        raw_files = non_vobs + ([main_vobs[0]] if (main_vobs and media_mode != "photo") else [])
+
+    all_candidates = raw_files + disc_items
+
+    if media_mode == "video":
+        valid_items = [f for f in all_candidates if f.suffix.lower() in SUPPORTED_VIDEO_EXTS]
+    elif media_mode == "photo":
+        valid_items = [f for f in all_candidates if f.suffix.lower() in SUPPORTED_IMAGE_EXTS]
+    else:
+        video_items = [f for f in all_candidates if f.suffix.lower() in SUPPORTED_VIDEO_EXTS]
+        video_stems = {f.stem.lower() for f in video_items}
+        for vf in video_items:
+            mr = _get_disc_movie_root(vf)
+            if mr:
+                video_stems.add(mr.name.lower())
+        has_any_video = len(video_items) > 0
+        valid_items = [
+            f for f in all_candidates
+            if not (
+                f.suffix.lower() in SUPPORTED_IMAGE_EXTS
+                and (
+                    f.stem.lower() in video_stems
+                    or (has_any_video and f.stem.lower() in FOLDER_COVER_STEMS)
+                )
+            )
+        ]
+
+    valid_items.sort(key=lambda x: x.name.lower())
+    return valid_items
+
+
+def _get_item_display_name(item: Path, album_dir: Path) -> str:
+    """Return a clean display filename for an item (e.g. Movie Name [DVD] for VIDEO_TS main VOB)."""
+    mr = _get_disc_movie_root(item)
+    if mr is not None:
+        base_title = mr.name if mr.name and mr.name != ROOT_ALBUM_KEY else "Movie"
+        if item.parent.name.lower() == "video_ts":
+            return f"{base_title} [DVD]"
+        return f"{base_title} [Blu-ray]"
+    return item.name
+
+
 def scan_all_albums_recursive(
     ex_exts: set,
     ex_masks: list,
@@ -2252,11 +2765,14 @@ def scan_all_albums_recursive(
     show_hidden: bool,
     lib_id: str = "default",
     lib_root: Optional[Path] = None,
-    user_favs: Optional[set] = None
+    user_favs: Optional[set] = None,
+    media_mode: Optional[str] = None
 ) -> list:
     lib_name = ""
     if lib_root is None:
         _, lib_root, lib_name = get_library_root(lib_id)
+    if media_mode is None:
+        media_mode = get_library_media_mode(lib_id)
     try:
         if not lib_root.exists() or not lib_root.is_dir():
             return []
@@ -2269,10 +2785,16 @@ def scan_all_albums_recursive(
         current_dir = Path(root)
         is_root_dir = (current_dir == lib_root)
 
+        # Prune internal DVD/Blu-ray subdirectories so they don't appear as separate albums
+        dirs[:] = [d for d in dirs if d.lower() not in DISC_INTERNAL_DIRS]
+
         if is_root_dir:
             rel_path = ROOT_ALBUM_KEY
             is_hidden = is_folder_hidden(ROOT_ALBUM_KEY, hidden_folders, lib_id)
         else:
+            if current_dir.name.lower() in DISC_INTERNAL_DIRS:
+                dirs[:] = []
+                continue
             try:
                 rel_path = current_dir.relative_to(lib_root).as_posix()
             except ValueError:
@@ -2284,19 +2806,10 @@ def scan_all_albums_recursive(
                 dirs[:] = []
             continue
 
-        all_media = []
-        for fname in files:
-            fp = current_dir / fname
-            if is_valid_media(fp, ex_exts, ex_masks, skip_is_file=True):
-                all_media.append(fp)
-        if not all_media:
+        valid_items = _collect_album_valid_items(current_dir, ex_exts, ex_masks, media_mode)
+        if not valid_items:
             continue
 
-        video_stems = {f.stem.lower() for f in all_media if f.suffix.lower() in SUPPORTED_VIDEO_EXTS}
-        valid_items = sorted(
-            [f for f in all_media if not (f.suffix.lower() in SUPPORTED_IMAGE_EXTS and f.stem.lower() in video_stems)],
-            key=lambda x: x.name
-        )
         if valid_items:
             try:
                 cover_rel = valid_items[0].relative_to(lib_root).as_posix()
@@ -2562,13 +3075,9 @@ def get_album(album_path: str, lib: Optional[str] = "default", user: dict = Depe
     show_exif = settings.get("show_exif", True)
     is_lite = bool(settings.get("lite_mode", False))
     user_favs = set(db.get("favorites", {}).get(user["username"], []))
+    media_mode = get_library_media_mode(lib_id, db)
 
-    all_media = _safe_list_dir_media(target_dir, ex_exts, ex_masks)
-    video_stems = {f.stem.lower() for f in all_media if f.suffix.lower() in SUPPORTED_VIDEO_EXTS}
-    valid_items = sorted(
-        [f for f in all_media if not (f.suffix.lower() in SUPPORTED_IMAGE_EXTS and f.stem.lower() in video_stems)],
-        key=lambda x: x.name
-    )
+    valid_items = _collect_album_valid_items(target_dir, ex_exts, ex_masks, media_mode)
 
     photos = []
     exif_dirty = False
@@ -2589,6 +3098,7 @@ def get_album(album_path: str, lib: Optional[str] = "default", user: dict = Depe
         ext = item.suffix.lower()
         is_video = ext in SUPPORTED_VIDEO_EXTS
         fav_key = rel if lib_id == "default" else f"{lib_id}::{rel}"
+        item_display_name = _get_item_display_name(item, target_dir)
 
         if is_video:
             cached_vmeta, mtime, fsize = _peek_video_meta_cached(item)
@@ -2615,7 +3125,7 @@ def get_album(album_path: str, lib: Optional[str] = "default", user: dict = Depe
                     "sort_date": sort_dt
                 }
             photos.append({
-                "name": item.name,
+                "name": item_display_name,
                 "path": rel,
                 "media_type": "video",
                 "is_native_video": ext in SUPPORTED_NATIVE_VIDEO_EXTS,
@@ -2646,7 +3156,7 @@ def get_album(album_path: str, lib: Optional[str] = "default", user: dict = Depe
                 sort_dt = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(mtime)) if mtime else ""
                 exif_data = {"sort_date": sort_dt}
             photos.append({
-                "name": item.name,
+                "name": item_display_name,
                 "path": rel,
                 "media_type": "photo",
                 "is_native_video": False,
@@ -2758,13 +3268,9 @@ def download_album_zip(
         raise HTTPException(status_code=404, detail="Album not found")
     ex_exts, ex_masks, _ = get_filter_rules(db)
     user_favs = set(db.get("favorites", {}).get(user["username"], []))
+    media_mode = get_library_media_mode(lib_id, db)
 
-    all_media = _safe_list_dir_media(target_dir, ex_exts, ex_masks)
-    v_stems = {f.stem.lower() for f in all_media if f.suffix.lower() in SUPPORTED_VIDEO_EXTS}
-    items = sorted(
-        [f for f in all_media if not (f.suffix.lower() in SUPPORTED_IMAGE_EXTS and f.stem.lower() in v_stems)],
-        key=lambda x: x.name
-    )
+    items = _collect_album_valid_items(target_dir, ex_exts, ex_masks, media_mode)
     if favorites_only:
         def _is_fav(img_p: Path) -> bool:
             try:
@@ -3005,6 +3511,9 @@ def _collect_videos_needing_cache(db: dict) -> list[tuple[Path, Path, str]]:
 
     for lib in libs:
         lid = lib.get("id", "default")
+        media_mode = get_library_media_mode(lid, db)
+        if media_mode == "photo":
+            continue
         try:
             _, lib_root, _ = get_library_root(lid, db)
         except Exception:
@@ -3013,17 +3522,19 @@ def _collect_videos_needing_cache(db: dict) -> list[tuple[Path, Path, str]]:
             continue
         for root, dirs, files in _safe_walk_library(lib_root, ex_masks):
             current_dir = Path(root)
+            dirs[:] = [d for d in dirs if d.lower() not in DISC_INTERNAL_DIRS]
             if current_dir != lib_root:
+                if current_dir.name.lower() in DISC_INTERNAL_DIRS:
+                    dirs[:] = []
+                    continue
                 rel = current_dir.relative_to(lib_root).as_posix()
                 if is_folder_hidden(rel, hidden_folders, lid):
                     dirs[:] = []
                     continue
             elif is_folder_hidden(ROOT_ALBUM_KEY, hidden_folders, lid):
                 continue
-            for f in files:
-                p = current_dir / f
-                if not is_valid_media(p, ex_exts, ex_masks):
-                    continue
+            valid_items = _collect_album_valid_items(current_dir, ex_exts, ex_masks, media_mode)
+            for p in valid_items:
                 if p.suffix.lower() not in SUPPORTED_TRANSCODE_VIDEO_EXTS:
                     continue
 
