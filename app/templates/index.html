@@ -61,6 +61,8 @@
     .justified-item {
       height: calc(1200px / var(--user-cols, 4)); 
       flex-grow: 1;
+      flex-basis: calc((100% - (var(--user-cols, 4) - 1) * var(--grid-gap, 1.25rem)) / var(--user-cols, 4));
+      min-width: 140px;
       position: relative;
     }
     .justified-item img {
@@ -2140,17 +2142,19 @@
       currentLibraryId = libId;
       currentMediaTypeFilter = 'all';
       showOnlyFavorites = false;
+      localStorage.setItem('pixie_media_filter', 'all');
       updateMediaTypeFilterUI();
       updateFavoritesFilterUI();
       localStorage.setItem('pixie_library', libId);
       currentAlbumPath = '';
       currentAlbumYear = '';
-      await loadStructure();
+      await loadStructure(true);
       showHomeView(true, true);
     }
 
-    async function loadStructure() {
-      const res = await fetch(`/api/structure?lib=${encodeURIComponent(currentLibraryId)}`);
+    async function loadStructure(strict = false) {
+      const strictParam = strict ? '&strict=1' : '';
+      const res = await fetch(`/api/structure?lib=${encodeURIComponent(currentLibraryId)}${strictParam}`);
       if (!res.ok) return;
       const data = await res.json();
       availableLibraries = data.libraries || [];
@@ -2161,6 +2165,11 @@
       allYears = data.years || [];
       siblingAlbumsCatalog = data.sibling_catalog || [];
       allAlbumsCatalog = data.all_albums_catalog || [];
+      if (allYears.length > 0 && currentMediaTypeFilter !== 'all' && !showOnlyFavorites && getFilteredYears('ALL').length === 0) {
+        currentMediaTypeFilter = 'all';
+        localStorage.setItem('pixie_media_filter', 'all');
+        updateMediaTypeFilterUI();
+      }
       renderLibrarySwitcher();
       renderSidebarTree(currentAlbumPath);
       renderYears('ALL');
@@ -2169,6 +2178,10 @@
       if (searchInput && searchInput.value) {
           handleSearch(searchInput.value);
       }
+    }
+
+    function safeEncodeURI(str) {
+      return encodeURIComponent(str || '').replace(/'/g, '%27');
     }
 
     function safeYearId(yearStr) {
@@ -2354,7 +2367,7 @@
                 }
                 
                 return `
-                  <button id="sidebar-album-${encodeURIComponent(a.path)}" data-search="${a.path}" title="${a.path}" onclick="openAlbum('${encodeURIComponent(a.path)}'); if(window.innerWidth < 768) toggleMobileSidebar();" class="sidebar-album-btn w-full text-left px-2.5 py-1.5 transition truncate flex items-center justify-between rounded-sm ${textClasses}">
+                  <button id="sidebar-album-${safeEncodeURI(a.path)}" data-search="${a.path}" title="${a.path}" onclick="openAlbum('${safeEncodeURI(a.path)}'); if(window.innerWidth < 768) toggleMobileSidebar();" class="sidebar-album-btn w-full text-left px-2.5 py-1.5 transition truncate flex items-center justify-between rounded-sm ${textClasses}">
                     <span class="truncate inline-flex items-center">${SVG_ICONS.folder}${a.name}</span>
                     <span class="opacity-50 text-[10px] ml-1 shrink-0">${countBadge}</span>
                   </button>
@@ -2398,7 +2411,7 @@
               }
 
               return `
-              <div onclick="openAlbum('${encodeURIComponent(album.path)}')" class="home-album-card group cursor-pointer" data-search="${album.path}" title="${album.path}">
+              <div onclick="openAlbum('${safeEncodeURI(album.path)}')" class="home-album-card group cursor-pointer" data-search="${album.path}" title="${album.path}">
                 <div class="relative aspect-[4/3] w-full overflow-hidden bg-stone-200 dark:bg-stone-800 mb-2">
                   <img src="${album.cover}" loading="lazy" decoding="async" alt="${album.name}" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700 ease-out" />
                   <div class="absolute inset-0 bg-sky-500/0 group-hover:bg-sky-500/25 transition-colors duration-300 pointer-events-none"></div>
@@ -2674,7 +2687,7 @@
     function onThumbError(img) {
       const retries = parseInt(img.dataset.retries || '0', 10);
       const container = img.closest('.group');
-      if (retries < 3) {
+      if (retries < 6) {
         img.dataset.retries = (retries + 1).toString();
         const delay = (retries + 1) * 1500;
         setTimeout(() => {
@@ -2774,7 +2787,7 @@
       const favBtnTitle = getFavButtonTitle();
 
       grid.innerHTML = displayedPhotos.map((p, idx) => {
-        const encPath = encodeURIComponent(p.path);
+        const encPath = safeEncodeURI(p.path);
         return `
         <div data-photo-path="${encPath}" onmouseenter="setHoveredPhotoPath('${encPath}')" onmouseleave="clearHoveredPhotoPath('${encPath}')" class="group relative overflow-hidden bg-stone-100 dark:bg-stone-800 flex items-center justify-center ${isCrop ? 'aspect-[4/3]' : 'justified-item'}">
           <img src="${p.thumb}" loading="lazy" decoding="async" alt="${p.name}" data-idx="${idx}" data-src="${p.thumb}"
@@ -3556,11 +3569,15 @@
         const statusBadge = lib.exists
           ? `<span class="text-[10px] uppercase bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 px-1.5 py-0.5 rounded-sm">${t('lib_status_ok')}</span>`
           : `<span class="text-[10px] uppercase bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300 px-1.5 py-0.5 rounded-sm">${t('lib_status_missing')}</span>`;
+        const resolvedNote = (lib.resolved_path && lib.resolved_path !== lib.path)
+          ? `<span class="text-[10px] font-mono text-stone-400 truncate" title="${lib.resolved_path}">→ ${lib.resolved_path}</span>`
+          : '';
         return `
           <div class="flex items-center justify-between bg-stone-50 dark:bg-[#202020] border border-stone-200 dark:border-stone-800 px-3 py-2 gap-2">
             <div class="flex items-center flex-wrap gap-2 min-w-0">
               <span class="font-semibold text-xs truncate">${lib.name}</span>
               <span class="text-xs font-mono text-stone-500 dark:text-stone-400 bg-stone-200/70 dark:bg-stone-800 px-1.5 py-0.5 truncate">${lib.path}</span>
+              ${resolvedNote}
               ${statusBadge}
             </div>
             <div class="flex items-center space-x-3 shrink-0">
@@ -3604,6 +3621,11 @@
         body: JSON.stringify({ id, name, path })
       });
       if (res.ok) {
+        const data = await res.json().catch(() => ({}));
+        if (data.saved_id) {
+          currentLibraryId = data.saved_id;
+          localStorage.setItem('pixie_library', currentLibraryId);
+        }
         resetLibraryForm();
         await loadLibrariesAdmin();
         await loadStructure();

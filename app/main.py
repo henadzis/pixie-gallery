@@ -71,8 +71,16 @@ VIDEO_META_CACHE_FILE = CACHE_DIR / "video_meta_cache.json"
 
 templates = Jinja2Templates(directory="app/templates")
 
-SUPPORTED_IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp"}
+SUPPORTED_IMAGE_EXTS = {".jpg", ".jpeg", ".jfif", ".mpo", ".png", ".webp", ".bmp", ".gif", ".tif", ".tiff"}
 SUPPORTED_WEB_EXTS = SUPPORTED_IMAGE_EXTS  # backward compatibility alias
+
+ROOT_ALBUM_KEY = "__root__"
+IGNORED_SYSTEM_DIRS = {
+    "@eadir", "@recycle", "#recycle", "$recycle.bin",
+    "system volume information", "lost+found", "@tmp",
+    "@sharebin", ".streams", ".spotlight-v100",
+    ".fseventsd", ".temporaryitems", ".trashes"
+}
 
 SUPPORTED_NATIVE_VIDEO_EXTS = {".mp4", ".m4v", ".webm", ".mov"}
 SUPPORTED_TRANSCODE_VIDEO_EXTS = {".mkv", ".avi", ".wmv", ".flv", ".mts", ".m2ts", ".ts", ".3gp"}
@@ -123,7 +131,7 @@ cleanup_lock = threading.Lock()
 thumb_semaphore = threading.Semaphore(2)
 lite_thumb_semaphore = threading.Semaphore(1)
 
-MAX_EXIF_CACHE_SIZE = 1000
+MAX_EXIF_CACHE_SIZE = 50000
 _exif_mem_cache: Optional[OrderedDict] = None
 
 
@@ -218,6 +226,121 @@ def get_libraries_list(db: Optional[dict] = None) -> list:
     return libs
 
 
+def _try_case_insensitive_dir(target: Path) -> Optional[Path]:
+    """Check if target is an existing directory, falling back to case-insensitive segment resolution on Linux/ARM."""
+    try:
+        if target.exists() and target.is_dir():
+            return target.resolve()
+    except OSError:
+        pass
+    try:
+        parts = target.parts
+        if not parts:
+            return None
+        curr = Path(parts[0])
+        if not curr.exists():
+            return None
+        for part in parts[1:]:
+            next_p = curr / part
+            try:
+                if next_p.exists():
+                    curr = next_p
+                    continue
+            except OSError:
+                pass
+            part_lower = part.lower()
+            matched = None
+            try:
+                for entry in os.scandir(curr):
+                    if entry.name.lower() == part_lower:
+                        try:
+                            if entry.is_dir(follow_symlinks=True):
+                                matched = Path(entry.path)
+                                break
+                        except OSError:
+                            continue
+            except OSError:
+                return None
+            if matched is None:
+                return None
+            curr = matched
+        if curr.exists() and curr.is_dir():
+            return curr.resolve()
+    except OSError:
+        pass
+    return None
+
+
+def _dir_has_any_entries(p: Path) -> bool:
+    try:
+        with os.scandir(p) as it:
+            for entry in it:
+                if not entry.name.startswith(".") and entry.name.lower() not in IGNORED_SYSTEM_DIRS:
+                    return True
+    except OSError:
+        pass
+    return False
+
+
+def _resolve_library_path(raw_path_str: str, lib_id: str = "default") -> Path:
+    """Resolve a library directory path with container mount translation (/DATA/Media -> /media) and case-insensitive fallback."""
+    cleaned = (raw_path_str or "").strip().strip('"').strip("'")
+    if not cleaned:
+        cleaned = str(PHOTOS_DIR)
+    if cleaned.startswith("~"):
+        cleaned = os.path.expanduser(cleaned)
+
+    raw_path = Path(cleaned)
+
+    # 1. Direct match or case-insensitive match
+    direct = _try_case_insensitive_dir(raw_path)
+    if direct is not None:
+        # Special case: if default library points to an empty dir in config_db.json while PHOTOS_DIR differs and has files
+        if lib_id == "default" and direct != PHOTOS_DIR and PHOTOS_DIR.exists():
+            if not _dir_has_any_entries(direct) and _dir_has_any_entries(PHOTOS_DIR):
+                return PHOTOS_DIR
+        return direct
+
+    # 2. Container volume translations (e.g. CasaOS / ZimaOS / NAS host paths entered in UI)
+    norm_posix = cleaned.replace("\\", "/")
+    lower_posix = norm_posix.lower()
+    host_prefix_mappings = [
+        ("/data/media/photos", Path("/photos")),
+        ("/data/media", Path("/media")),
+        ("/mnt/media/photos", Path("/photos")),
+        ("/mnt/media", Path("/media")),
+        ("/data", Path("/media")),
+    ]
+    for prefix, mount_root in host_prefix_mappings:
+        if lower_posix == prefix or lower_posix.startswith(prefix + "/"):
+            suffix = norm_posix[len(prefix):].lstrip("/")
+            candidate = mount_root / suffix if suffix else mount_root
+            found = _try_case_insensitive_dir(candidate)
+            if found is not None:
+                return found
+
+    # 3. Relative / subfolder match inside /media or PHOTOS_DIR (/photos)
+    rel_candidate = norm_posix.lstrip("/")
+    if rel_candidate:
+        for base_mount in (Path("/media"), PHOTOS_DIR, Path("/photos")):
+            try:
+                if base_mount.exists() and base_mount.is_dir():
+                    found = _try_case_insensitive_dir(base_mount / rel_candidate)
+                    if found is not None:
+                        return found
+            except OSError:
+                continue
+
+    # 4. Fallback for default library to PHOTOS_DIR
+    if lib_id == "default" and PHOTOS_DIR.exists():
+        return PHOTOS_DIR
+
+    try:
+        return raw_path.resolve()
+    except OSError:
+        return raw_path
+
+
 def get_library_root(lib_id: Optional[str] = "default", db: Optional[dict] = None) -> tuple[str, Path, str]:
     libs = get_libraries_list(db)
     target_id = (lib_id or "default").strip() or "default"
@@ -229,12 +352,48 @@ def get_library_root(lib_id: Optional[str] = "default", db: Optional[dict] = Non
     if not found:
         raise HTTPException(status_code=404, detail="Library not found")
 
-    raw_path = Path(found.get("path", str(PHOTOS_DIR)))
-    if found.get("id") == "default" and not raw_path.exists() and PHOTOS_DIR.exists():
-        root_path = PHOTOS_DIR
-    else:
-        root_path = raw_path.resolve()
-    return found["id"], root_path, found.get("name", found["id"])
+    lid = found.get("id", "default")
+    root_path = _resolve_library_path(found.get("path", str(PHOTOS_DIR)), lid)
+    return lid, root_path, found.get("name", lid)
+
+
+def _is_ignored_dir_name(dname: str, ex_masks: Optional[list] = None) -> bool:
+    if not dname or dname.startswith("."):
+        return True
+    d_lower = dname.lower()
+    if d_lower in IGNORED_SYSTEM_DIRS or d_lower.startswith(".trash"):
+        return True
+    if ex_masks and any(fnmatch(d_lower, mask) for mask in ex_masks):
+        return True
+    return False
+
+
+def _safe_walk_library(lib_root: Path, ex_masks: Optional[list] = None):
+    """Walk library tree following symlinks safely with cycle detection and permission error resilience."""
+    visited_real = set()
+    try:
+        st = lib_root.stat()
+        visited_real.add((st.st_dev, st.st_ino))
+    except OSError:
+        pass
+
+    for root, dirs, files in os.walk(lib_root, topdown=True, followlinks=True):
+        kept_dirs = []
+        for d in dirs:
+            if _is_ignored_dir_name(d, ex_masks):
+                continue
+            dp = Path(root) / d
+            try:
+                st = dp.stat()
+                dev_ino = (st.st_dev, st.st_ino)
+                if dev_ino in visited_real:
+                    continue
+                visited_real.add(dev_ino)
+                kept_dirs.append(d)
+            except OSError:
+                continue
+        dirs[:] = kept_dirs
+        yield root, dirs, files
 
 
 def load_exif_cache() -> OrderedDict:
@@ -304,8 +463,9 @@ def is_folder_hidden(rel_path: str, hidden_folders: list, lib_id: str = "default
     return False
 
 
-def is_valid_media(p: Path, excluded_exts: set = None, excluded_masks: list = None) -> bool:
-    if not p.is_file() or p.name.startswith("."):
+def is_valid_media(p: Path, excluded_exts: set = None, excluded_masks: list = None, skip_is_file: bool = False) -> bool:
+    fname = p.name
+    if not fname or fname.startswith("."):
         return False
     ext = p.suffix.lower()
     if ext not in SUPPORTED_MEDIA_EXTS:
@@ -317,9 +477,15 @@ def is_valid_media(p: Path, excluded_exts: set = None, excluded_masks: list = No
 
     if ext in ex_exts:
         return False
-    fname_lower = p.name.lower()
+    fname_lower = fname.lower()
     for mask in ex_masks:
         if fnmatch(fname_lower, mask):
+            return False
+    if not skip_is_file:
+        try:
+            if not p.is_file():
+                return False
+        except OSError:
             return False
     return True
 
@@ -377,12 +543,28 @@ def get_current_user(pixie_token: Optional[str] = Cookie(default=None)) -> dict:
 
 def safe_resolve(rel_path: str, lib_id: Optional[str] = "default", db: Optional[dict] = None) -> Path:
     _, lib_root, _ = get_library_root(lib_id, db)
-    target = (lib_root / rel_path).resolve()
-    if not str(target).startswith(str(lib_root)):
+    clean_rel = (rel_path or "").strip("/")
+    if clean_rel in (ROOT_ALBUM_KEY, ".", ""):
+        try:
+            if not lib_root.exists():
+                raise HTTPException(status_code=404, detail="Not found")
+        except OSError:
+            raise HTTPException(status_code=404, detail="Not found")
+        return lib_root
+
+    lib_root_abs = Path(os.path.abspath(str(lib_root)))
+    lexical_target = Path(os.path.abspath(os.path.join(str(lib_root_abs), clean_rel)))
+    if lexical_target != lib_root_abs and lib_root_abs not in lexical_target.parents:
         raise HTTPException(status_code=403, detail="Access denied")
-    if not target.exists():
+
+    try:
+        if not lexical_target.exists():
+            raise HTTPException(status_code=404, detail="Not found")
+        return lexical_target
+    except HTTPException:
+        raise
+    except OSError:
         raise HTTPException(status_code=404, detail="Not found")
-    return target
 
 
 def user_can_access_library(user: dict, lib_id: str) -> bool:
@@ -405,6 +587,8 @@ def user_can_access_album(user: dict, album_rel_path: str, lib_id: str = "defaul
         return True if mode == "allow" else False
 
     norm_album = album_rel_path.strip("/").lower()
+    if norm_album in ("", "."):
+        norm_album = ROOT_ALBUM_KEY
     norm_lib = (lib_id or "default").strip().lower()
     prefixed_album = f"{norm_lib}::{norm_album}"
     matched = False
@@ -435,6 +619,8 @@ def user_can_access_image(user: dict, img_rel_path: str, lib_id: str = "default"
     if user["role"] == "admin":
         return True
     parent_album = str(Path(img_rel_path).parent.as_posix())
+    if parent_album in (".", ""):
+        parent_album = ROOT_ALBUM_KEY
     return user_can_access_album(user, parent_album, lib_id)
 
 
@@ -1038,18 +1224,19 @@ def _format_libraries_response(db: dict, user: dict) -> list:
             if not has_access:
                 continue
 
-        raw_p = Path(lib.get("path", str(PHOTOS_DIR)))
-        if lid == "default" and not raw_p.exists() and PHOTOS_DIR.exists():
-            resolved_p = PHOTOS_DIR
-        else:
-            resolved_p = raw_p
+        raw_path_str = lib.get("path", str(PHOTOS_DIR))
+        resolved_p = _resolve_library_path(raw_path_str, lid)
         item = {
             "id": lid,
             "name": lib.get("name", lid)
         }
         if user["role"] == "admin":
-            item["path"] = lib.get("path", str(PHOTOS_DIR))
-            item["exists"] = resolved_p.is_dir()
+            item["path"] = raw_path_str
+            item["resolved_path"] = str(resolved_p)
+            try:
+                item["exists"] = resolved_p.is_dir()
+            except OSError:
+                item["exists"] = False
         out.append(item)
     return out
 
@@ -1083,6 +1270,7 @@ def save_library(req: LibraryUpsertRequest, user: dict = Depends(get_current_use
                 break
         if not updated:
             libs.append({"id": target_id, "name": name, "path": path_str})
+        saved_id = target_id
     else:
         slug = re.sub(r"[^a-zA-Z0-9_-]", "", name.lower().replace(" ", "_"))
         if not slug:
@@ -1094,10 +1282,11 @@ def save_library(req: LibraryUpsertRequest, user: dict = Depends(get_current_use
             candidate = f"{slug}_{counter}"
             counter += 1
         libs.append({"id": candidate, "name": name, "path": path_str})
+        saved_id = candidate
 
     db.setdefault("settings", {})["libraries"] = libs
     save_db(db)
-    return {"status": "ok", "libraries": _format_libraries_response(db, user)}
+    return {"status": "ok", "saved_id": saved_id, "libraries": _format_libraries_response(db, user)}
 
 
 @app.delete("/api/libraries/{lib_id}")
@@ -1197,10 +1386,9 @@ def _collect_valid_cache_keys(db: dict) -> tuple[bool, set[str], set[str], dict[
         if not lib_root.exists() or not lib_root.is_dir():
             return False, valid_thumbs, valid_videos, valid_paths_mtime
 
-        for root, dirs, files in os.walk(lib_root):
-            dirs[:] = [d for d in dirs if not d.startswith(".")]
+        for root, dirs, files in _safe_walk_library(lib_root):
             for f in files:
-                if f.startswith("._"):
+                if f.startswith("._") or f.startswith("."):
                     continue
                 p = Path(root) / f
                 ext = p.suffix.lower()
@@ -1496,7 +1684,7 @@ def run_all_thumbnails_task():
             continue
         if not lib_root.exists():
             continue
-        for root, dirs, files in os.walk(lib_root):
+        for root, dirs, files in _safe_walk_library(lib_root, ex_masks):
             if pregen_status["cancel_requested"]:
                 break
             current_dir = Path(root)
@@ -1505,14 +1693,11 @@ def run_all_thumbnails_task():
                 if is_folder_hidden(rel, hidden_folders, lid):
                     dirs[:] = []
                     continue
-            dirs[:] = [
-                d for d in dirs
-                if not d.startswith(".")
-                and not any(fnmatch(d.lower(), mask) for mask in ex_masks)
-            ]
+            elif is_folder_hidden(ROOT_ALBUM_KEY, hidden_folders, lid):
+                continue
             dir_media = []
             for f in files:
-                p = Path(root) / f
+                p = current_dir / f
                 if is_valid_media(p, ex_exts, ex_masks):
                     dir_media.append(p)
             v_stems = {p.stem.lower() for p in dir_media if p.suffix.lower() in SUPPORTED_VIDEO_EXTS}
@@ -1951,26 +2136,41 @@ def scan_all_albums_recursive(
     lib_root: Optional[Path] = None,
     user_favs: Optional[set] = None
 ) -> list:
+    lib_name = ""
     if lib_root is None:
-        _, lib_root, _ = get_library_root(lib_id)
-    if not lib_root.exists():
+        _, lib_root, lib_name = get_library_root(lib_id)
+    try:
+        if not lib_root.exists() or not lib_root.is_dir():
+            return []
+    except OSError:
         return []
 
     albums_flat = []
     q_lib = quote(lib_id)
-    for root, dirs, files in os.walk(lib_root):
-        dirs[:] = [d for d in dirs if not d.startswith(".")]
+    for root, dirs, files in _safe_walk_library(lib_root, ex_masks):
         current_dir = Path(root)
-        if current_dir == lib_root:
-            continue
+        is_root_dir = (current_dir == lib_root)
 
-        rel_path = current_dir.relative_to(lib_root).as_posix()
-        is_hidden = is_folder_hidden(rel_path, hidden_folders, lib_id)
-        
+        if is_root_dir:
+            rel_path = ROOT_ALBUM_KEY
+            is_hidden = is_folder_hidden(ROOT_ALBUM_KEY, hidden_folders, lib_id)
+        else:
+            try:
+                rel_path = current_dir.relative_to(lib_root).as_posix()
+            except ValueError:
+                continue
+            is_hidden = is_folder_hidden(rel_path, hidden_folders, lib_id)
+
         if is_hidden and not show_hidden:
+            if not is_root_dir:
+                dirs[:] = []
             continue
 
-        all_media = [f for f in current_dir.iterdir() if is_valid_media(f, ex_exts, ex_masks)]
+        all_media = []
+        for fname in files:
+            fp = current_dir / fname
+            if is_valid_media(fp, ex_exts, ex_masks, skip_is_file=True):
+                all_media.append(fp)
         if not all_media:
             continue
 
@@ -1980,14 +2180,23 @@ def scan_all_albums_recursive(
             key=lambda x: x.name
         )
         if valid_items:
-            cover_rel = valid_items[0].relative_to(lib_root).as_posix()
-            parts = rel_path.split("/")
-            year_tag = parts[0] if len(parts) > 0 else "Archive"
+            try:
+                cover_rel = valid_items[0].relative_to(lib_root).as_posix()
+            except ValueError:
+                cover_rel = valid_items[0].name
 
-            if len(parts) > 1:
-                display_name = "/".join(parts[1:])
+            if is_root_dir:
+                raw_root_name = lib_root.name if (lib_root.name and lib_root.name.lower() not in ("photos", "media", "/")) else ""
+                fallback_title = (lib_name or raw_root_name or "Archive").strip()
+                year_tag = fallback_title
+                display_name = raw_root_name or fallback_title
             else:
-                display_name = parts[0]
+                parts = rel_path.split("/")
+                year_tag = parts[0] if len(parts) > 0 else "Archive"
+                if len(parts) > 1:
+                    display_name = "/".join(parts[1:])
+                else:
+                    display_name = parts[0]
 
             photo_count = sum(1 for f in valid_items if f.suffix.lower() in SUPPORTED_IMAGE_EXTS)
             video_count = sum(1 for f in valid_items if f.suffix.lower() in SUPPORTED_VIDEO_EXTS)
@@ -1995,7 +2204,10 @@ def scan_all_albums_recursive(
             fav_video_count = 0
             if user_favs:
                 for f in valid_items:
-                    rel_f = f.relative_to(lib_root).as_posix()
+                    try:
+                        rel_f = f.relative_to(lib_root).as_posix()
+                    except ValueError:
+                        rel_f = f.name
                     fk = rel_f if lib_id == "default" else f"{lib_id}::{rel_f}"
                     if fk in user_favs:
                         if f.suffix.lower() in SUPPORTED_VIDEO_EXTS:
@@ -2033,7 +2245,7 @@ def scan_all_albums_recursive(
 
 
 @app.get("/api/structure")
-def get_structure(lib: Optional[str] = None, user: dict = Depends(get_current_user)):
+def get_structure(lib: Optional[str] = None, strict: bool = False, user: dict = Depends(get_current_user)):
     db = load_db()
     ex_exts, ex_masks, hidden_folders = get_filter_rules(db)
     show_hidden = db.get("settings", {}).get("show_hidden_albums", False)
@@ -2075,7 +2287,7 @@ def get_structure(lib: Optional[str] = None, user: dict = Depends(get_current_us
                     allowed_list.append(alb)
                     f_flat.append({
                         "path": alb["path"],
-                        "label": alb["path"],
+                        "label": alb["name"] if alb["path"] == ROOT_ALBUM_KEY else alb["path"],
                         "name": alb["name"]
                     })
             if allowed_list:
@@ -2084,8 +2296,8 @@ def get_structure(lib: Optional[str] = None, user: dict = Depends(get_current_us
 
     filtered_years, active_albums_flat = _filter_years_for_lib(active_id, active_root)
 
-    # If active_lib has no accessible albums for this non-admin user, but another library does, auto-switch:
-    if not filtered_years and user["role"] != "admin" and len(accessible_libs) > 1:
+    # If active_lib has no accessible albums (and user didn't explicitly force it via strict=True), auto-switch to a library with photos:
+    if not filtered_years and not strict and len(accessible_libs) > 1:
         for other_lib in accessible_libs:
             if other_lib["id"] == active_id:
                 continue
@@ -2131,31 +2343,109 @@ def get_admin_catalog(user: dict = Depends(get_current_user)):
         for y in lyears:
             for alb in y["albums"]:
                 perm_key = alb["path"] if lid == "default" else f"{lid}::{alb['path']}"
+                lbl = alb["name"] if alb["path"] == ROOT_ALBUM_KEY else alb["path"]
                 admin_catalog.append({
                     "path": perm_key,
-                    "label": alb["path"],
+                    "label": lbl,
                     "name": alb["name"],
                     "lib_id": lid,
-                    "rel_path": alb["path"]
+                    "rel_path": lbl
                 })
     return {"all_albums_catalog": admin_catalog}
+
+
+def _peek_exif_cached(orig_path: Path) -> tuple[Optional[dict], int]:
+    cache = load_exif_cache()
+    try:
+        mtime = int(orig_path.stat().st_mtime)
+    except OSError:
+        mtime = 0
+    key = str(orig_path)
+    with exif_lock:
+        cached_entry = cache.get(key)
+        if cached_entry and cached_entry.get("mtime") == mtime:
+            cache.move_to_end(key)
+            return cached_entry.get("data", {}), mtime
+    return None, mtime
+
+
+def _peek_video_meta_cached(video_path: Path) -> tuple[Optional[dict], int, int]:
+    cache = load_video_meta_cache()
+    try:
+        st = video_path.stat()
+        mtime = int(st.st_mtime)
+        size = st.st_size
+    except OSError:
+        mtime = 0
+        size = 0
+    key = str(video_path)
+    with video_meta_lock:
+        cached = cache.get(key)
+        if cached and cached.get("mtime") == mtime:
+            return cached.get("data", {}), mtime, size
+    return None, mtime, size
+
+
+def _warm_album_metadata_bg(items_to_warm: list[Path]):
+    exif_dirty = False
+    video_dirty = False
+    for p in items_to_warm:
+        try:
+            if p.suffix.lower() in SUPPORTED_VIDEO_EXTS:
+                _, up = extract_video_metadata(p)
+                if up:
+                    video_dirty = True
+            else:
+                _, up = extract_exif_data_cached(p)
+                if up:
+                    exif_dirty = True
+        except Exception:
+            continue
+    if exif_dirty:
+        save_exif_cache()
+    if video_dirty:
+        save_video_meta_cache()
+
+
+def _safe_list_dir_media(target_dir: Path, ex_exts: set, ex_masks: list) -> list[Path]:
+    result = []
+    try:
+        with os.scandir(target_dir) as it:
+            for entry in it:
+                try:
+                    fp = Path(entry.path)
+                    if is_valid_media(fp, ex_exts, ex_masks, skip_is_file=True):
+                        if entry.is_file(follow_symlinks=True):
+                            result.append(fp)
+                except OSError:
+                    continue
+    except OSError:
+        pass
+    return result
 
 
 @app.get("/api/album/{album_path:path}")
 def get_album(album_path: str, lib: Optional[str] = "default", user: dict = Depends(get_current_user)):
     rel_clean = unquote(album_path).strip("/")
+    if rel_clean in ("", "."):
+        rel_clean = ROOT_ALBUM_KEY
     db = load_db()
-    lib_id, lib_root, _ = get_library_root(lib, db)
+    lib_id, lib_root, lib_name = get_library_root(lib, db)
     if not user_can_access_album(user, rel_clean, lib_id):
         raise HTTPException(status_code=403, detail="Access denied")
     target_dir = safe_resolve(rel_clean, lib_id, db)
-    if not target_dir.is_dir():
+    try:
+        if not target_dir.is_dir():
+            raise HTTPException(status_code=404, detail="Album not found")
+    except OSError:
         raise HTTPException(status_code=404, detail="Album not found")
     ex_exts, ex_masks, _ = get_filter_rules(db)
-    show_exif = db.get("settings", {}).get("show_exif", True)
+    settings = db.get("settings", {})
+    show_exif = settings.get("show_exif", True)
+    is_lite = bool(settings.get("lite_mode", False))
     user_favs = set(db.get("favorites", {}).get(user["username"], []))
 
-    all_media = [f for f in target_dir.iterdir() if is_valid_media(f, ex_exts, ex_masks)]
+    all_media = _safe_list_dir_media(target_dir, ex_exts, ex_masks)
     video_stems = {f.stem.lower() for f in all_media if f.suffix.lower() in SUPPORTED_VIDEO_EXTS}
     valid_items = sorted(
         [f for f in all_media if not (f.suffix.lower() in SUPPORTED_IMAGE_EXTS and f.stem.lower() in video_stems)],
@@ -2167,17 +2457,45 @@ def get_album(album_path: str, lib: Optional[str] = "default", user: dict = Depe
     video_dirty = False
     q_lib = quote(lib_id)
 
+    # Cap synchronous uncached metadata extraction per request so large albums open immediately on ARM CPUs
+    sync_exif_budget = 15 if is_lite else 40
+    sync_video_budget = 0 if is_lite else 2
+    deferred_items: list[Path] = []
+
     for item in valid_items:
-        rel = item.relative_to(lib_root).as_posix()
+        try:
+            rel = item.relative_to(lib_root).as_posix()
+        except ValueError:
+            rel = f"{rel_clean}/{item.name}" if rel_clean != ROOT_ALBUM_KEY else item.name
         q_rel = quote(rel)
         ext = item.suffix.lower()
         is_video = ext in SUPPORTED_VIDEO_EXTS
         fav_key = rel if lib_id == "default" else f"{lib_id}::{rel}"
 
         if is_video:
-            meta, updated = extract_video_metadata(item)
-            if updated:
-                video_dirty = True
+            cached_vmeta, mtime, fsize = _peek_video_meta_cached(item)
+            if cached_vmeta is not None:
+                meta = cached_vmeta
+            elif sync_video_budget > 0:
+                sync_video_budget -= 1
+                meta, updated = extract_video_metadata(item)
+                if updated:
+                    video_dirty = True
+            else:
+                deferred_items.append(item)
+                sort_dt = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(mtime)) if mtime else ""
+                meta = {
+                    "duration": 0.0,
+                    "duration_str": "VIDEO",
+                    "width": 0,
+                    "height": 0,
+                    "resolution": "",
+                    "video_codec": "",
+                    "audio_codec": "",
+                    "container": ext.lstrip(".").upper(),
+                    "size_str": format_file_size(fsize),
+                    "sort_date": sort_dt
+                }
             photos.append({
                 "name": item.name,
                 "path": rel,
@@ -2197,9 +2515,18 @@ def get_album(album_path: str, lib: Optional[str] = "default", user: dict = Depe
                 "video_info": meta if show_exif else {}
             })
         else:
-            exif_data, updated = extract_exif_data_cached(item)
-            if updated:
-                exif_dirty = True
+            cached_exif, mtime = _peek_exif_cached(item)
+            if cached_exif is not None:
+                exif_data = cached_exif
+            elif sync_exif_budget > 0:
+                sync_exif_budget -= 1
+                exif_data, updated = extract_exif_data_cached(item)
+                if updated:
+                    exif_dirty = True
+            else:
+                deferred_items.append(item)
+                sort_dt = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(mtime)) if mtime else ""
+                exif_data = {"sort_date": sort_dt}
             photos.append({
                 "name": item.name,
                 "path": rel,
@@ -2221,12 +2548,21 @@ def get_album(album_path: str, lib: Optional[str] = "default", user: dict = Depe
         save_exif_cache()
     if video_dirty:
         save_video_meta_cache()
+    if deferred_items:
+        threading.Thread(target=_warm_album_metadata_bg, args=(deferred_items,), daemon=True).start()
 
-    parts = rel_clean.split("/")
-    if len(parts) > 1:
-        display_name = "/".join(parts[1:])
+    if rel_clean == ROOT_ALBUM_KEY:
+        raw_root_name = lib_root.name if (lib_root.name and lib_root.name.lower() not in ("photos", "media", "/")) else ""
+        fallback_title = (lib_name or raw_root_name or "Archive").strip()
+        year_label = fallback_title
+        display_name = raw_root_name or fallback_title
     else:
-        display_name = parts[0]
+        parts = rel_clean.split("/")
+        year_label = parts[0] if parts else ""
+        if len(parts) > 1:
+            display_name = "/".join(parts[1:])
+        else:
+            display_name = parts[0]
 
     photo_count = sum(1 for p in photos if p["media_type"] == "photo")
     video_count = sum(1 for p in photos if p["media_type"] == "video")
@@ -2235,7 +2571,7 @@ def get_album(album_path: str, lib: Optional[str] = "default", user: dict = Depe
         "name": display_name,
         "path": rel_clean,
         "lib": lib_id,
-        "year": parts[0] if parts else "",
+        "year": year_label,
         "count": len(photos),
         "photo_count": photo_count,
         "video_count": video_count,
@@ -2291,8 +2627,10 @@ def download_album_zip(
     user: dict = Depends(get_current_user)
 ):
     rel_clean = unquote(album_path).strip("/")
+    if rel_clean in ("", "."):
+        rel_clean = ROOT_ALBUM_KEY
     db = load_db()
-    lib_id, lib_root, _ = get_library_root(lib, db)
+    lib_id, lib_root, lib_name = get_library_root(lib, db)
     if not user_can_access_album(user, rel_clean, lib_id):
         raise HTTPException(status_code=403, detail="Access denied")
     if not db.get("settings", {}).get("allow_zip_download", True) and user["role"] != "admin":
@@ -2303,7 +2641,7 @@ def download_album_zip(
     ex_exts, ex_masks, _ = get_filter_rules(db)
     user_favs = set(db.get("favorites", {}).get(user["username"], []))
 
-    all_media = [f for f in target_dir.iterdir() if is_valid_media(f, ex_exts, ex_masks)]
+    all_media = _safe_list_dir_media(target_dir, ex_exts, ex_masks)
     v_stems = {f.stem.lower() for f in all_media if f.suffix.lower() in SUPPORTED_VIDEO_EXTS}
     items = sorted(
         [f for f in all_media if not (f.suffix.lower() in SUPPORTED_IMAGE_EXTS and f.stem.lower() in v_stems)],
@@ -2311,14 +2649,18 @@ def download_album_zip(
     )
     if favorites_only:
         def _is_fav(img_p: Path) -> bool:
-            r = img_p.relative_to(lib_root).as_posix()
+            try:
+                r = img_p.relative_to(lib_root).as_posix()
+            except ValueError:
+                r = img_p.name
             fk = r if lib_id == "default" else f"{lib_id}::{r}"
             return fk in user_favs
         items = [img for img in items if _is_fav(img)]
     if not items:
         raise HTTPException(status_code=404, detail="No media files to download")
     suffix = "_favorites" if favorites_only else ""
-    return _stream_temp_zip_response([(it, it.name) for it in items], f"{target_dir.name}{suffix}.zip", background_tasks)
+    archive_base = (lib_name or target_dir.name or "archive") if rel_clean == ROOT_ALBUM_KEY else target_dir.name
+    return _stream_temp_zip_response([(it, it.name) for it in items], f"{archive_base}{suffix}.zip", background_tasks)
 
 
 @app.get("/api/download-favorites-zip")
@@ -2551,20 +2893,17 @@ def _collect_videos_needing_cache(db: dict) -> list[tuple[Path, Path, str]]:
             continue
         if not lib_root.exists():
             continue
-        for root, dirs, files in os.walk(lib_root):
+        for root, dirs, files in _safe_walk_library(lib_root, ex_masks):
             current_dir = Path(root)
             if current_dir != lib_root:
                 rel = current_dir.relative_to(lib_root).as_posix()
                 if is_folder_hidden(rel, hidden_folders, lid):
                     dirs[:] = []
                     continue
-            dirs[:] = [
-                d for d in dirs
-                if not d.startswith(".")
-                and not any(fnmatch(d.lower(), mask) for mask in ex_masks)
-            ]
+            elif is_folder_hidden(ROOT_ALBUM_KEY, hidden_folders, lid):
+                continue
             for f in files:
-                p = Path(root) / f
+                p = current_dir / f
                 if not is_valid_media(p, ex_exts, ex_masks):
                     continue
                 if p.suffix.lower() not in SUPPORTED_TRANSCODE_VIDEO_EXTS:
