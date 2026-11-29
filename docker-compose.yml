@@ -1,11 +1,9 @@
 name: pixie-gallery
 services:
   pixie-gallery:
-    build: .
-    image: pixie-gallery:latest
+    image: ghcr.io/henadzis/pixie-gallery:latest
     container_name: pixie-gallery
     restart: unless-stopped
-    working_dir: /code
     ports:
       - "8085:8000"
     volumes:
@@ -13,12 +11,12 @@ services:
       - /DATA/AppData/pixie-gallery/cache:/cache
       # Временные файлы
       - /DATA/AppData/pixie-gallery/tmp:/tmp
-      # Основная библиотека фотографий
+      # Папка для выгрузки подготовленных ZIP-архивов на NAS (поддерживаются пути /exports и /export)
+      - /DATA/AppData/pixie-gallery/exports:/exports
+      # Основная библиотека фотографий (замените левую часть на фактический путь к вашей папке):
       - /DATA/Media/Photos:/photos:ro
-      # Общий каталог медиа для подключения дополнительных библиотек в настройках (/media/...)
+      # Общий каталог медиа для подключения дополнительных библиотек через настройки (/media/...)
       - /DATA/Media:/media:ro
-      # Папка для выгрузки подготовленных ZIP-архивов на NAS
-      - /DATA/Media/Exports:/exports
     environment:
       - PHOTOS_DIR=/photos
       - CACHE_DIR=/cache
@@ -31,7 +29,7 @@ services:
       - DEFAULT_EXCLUDE_EXTS=.cr2,.cr3,.nef,.arw,.dng,.orf,.rw2,.pef,.raf,.tif,.tiff,.psd,.xmp
       - DEFAULT_EXCLUDE_MASKS=*_small.*, *_smal.*, *_thumb.*, ._*
     x-casaos:
-      author: self
+      author: henadzis
       category: Gallery
       hostname: ""
       icon: https://raw.githubusercontent.com/henadzis/pixie-gallery/main/pixie_gallery.svg
@@ -40,3 +38,4 @@ services:
       scheme: http
       title:
         en_us: Pixie Gallery
+        ru_ru: Pixie Галерея

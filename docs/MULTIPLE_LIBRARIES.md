@@ -21,12 +21,13 @@ Pixie Gallery поддерживает работу с произвольным 
 1. Откройте `docker-compose.yml` и добавьте пути в секцию `volumes`:
 ```yaml
 services:
-  pixie:
-    image: pixie-gallery:latest
+  pixie-gallery:
+    image: ghcr.io/henadzis/pixie-gallery:latest
     container_name: pixie-gallery
     environment:
       - PHOTOS_DIR=/photos
       - CACHE_DIR=/cache
+      - EXPORTS_DIR=/exports
       - ADMIN_PASS=your_password
     volumes:
       # Основной архив
@@ -36,8 +37,10 @@ services:
       - /mnt/external/work_shoots:/photos_work:ro
       # Папка кэша
       - ./cache:/cache
+      # Папка экспорта ZIP-архивов
+      - ./exports:/exports
     ports:
-      - "8085:8085"
+      - "8085:8000"
     restart: unless-stopped
 ```
 

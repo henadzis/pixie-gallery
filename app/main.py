@@ -64,7 +64,71 @@ DEFAULT_VIDEO_CACHE_MAX_GB = max(0.0, float(os.getenv("VIDEO_CACHE_MAX_GB", "5")
 CACHE_DIR.mkdir(parents=True, exist_ok=True)
 VIDEO_CACHE_DIR = CACHE_DIR / "transcoded"
 VIDEO_CACHE_DIR.mkdir(parents=True, exist_ok=True)
-EXPORTS_DIR = Path(os.getenv("EXPORTS_DIR", str(CACHE_DIR / "exports"))).resolve()
+
+
+def _detect_default_exports_dir() -> Path:
+    env_dir = (os.getenv("EXPORTS_DIR") or "").strip()
+    if env_dir:
+        return Path(env_dir).resolve()
+    for candidate_str in ("/exports", "/export"):
+        cand = Path(candidate_str)
+        try:
+            if cand.exists() and cand.is_dir():
+                return cand.resolve()
+        except OSError:
+            continue
+    return (CACHE_DIR / "exports").resolve()
+
+
+EXPORTS_DIR = _detect_default_exports_dir()
+
+
+def _resolve_exports_path(raw_path_str: str) -> Path:
+    cleaned = (raw_path_str or "").strip().strip('"').strip("'")
+    if not cleaned:
+        return _detect_default_exports_dir()
+    if cleaned.startswith("~"):
+        cleaned = os.path.expanduser(cleaned)
+    raw_path = Path(cleaned)
+    direct = _try_case_insensitive_dir(raw_path)
+    if direct is not None:
+        return direct
+    norm_posix = cleaned.replace("\\", "/")
+    lower_posix = norm_posix.lower().rstrip("/")
+    if lower_posix.endswith("/exports") or lower_posix.endswith("/export"):
+        for mount_cand in (Path("/exports"), Path("/export")):
+            found = _try_case_insensitive_dir(mount_cand)
+            if found is not None:
+                return found
+    try:
+        return raw_path.resolve()
+    except OSError:
+        return raw_path
+
+
+def get_exports_dir(db: Optional[dict] = None) -> Path:
+    if db is None:
+        db = load_db()
+    custom = (db.get("settings", {}).get("exports_dir") or "").strip()
+    if custom:
+        return _resolve_exports_path(custom)
+    return _detect_default_exports_dir()
+
+
+def get_available_export_dirs() -> list[str]:
+    candidates = []
+    for c in ("/exports", "/export"):
+        p = Path(c)
+        try:
+            if p.exists() and p.is_dir():
+                candidates.append(c)
+        except OSError:
+            continue
+    fallback = str((CACHE_DIR / "exports").resolve())
+    if fallback not in candidates:
+        candidates.append(fallback)
+    return candidates
+
 DB_FILE = CACHE_DIR / "config_db.json"
 EXIF_CACHE_FILE = CACHE_DIR / "exif_cache.json"
 VIDEO_META_CACHE_FILE = CACHE_DIR / "video_meta_cache.json"
@@ -158,6 +222,7 @@ def default_settings_dict() -> dict:
         "thumb_quality_400": 80,
         "thumb_quality_1200": 85,
         "lite_mode": False,
+        "exports_dir": "",
         "libraries": default_libraries_list()
     }
 
@@ -191,7 +256,8 @@ def load_db() -> dict:
         db.setdefault("favorites", {})
         for uname, uobj in db["users"].items():
             uobj.setdefault("allowed_libraries", ["*"])
-        if ADMIN_USER not in db["users"]:
+        has_any_admin = any(uobj.get("role") == "admin" for uobj in db["users"].values())
+        if not has_any_admin:
             db["users"][ADMIN_USER] = {
                 "password": hashlib.sha256(ADMIN_PASS.encode()).hexdigest(),
                 "role": "admin",
@@ -370,25 +436,23 @@ def _is_ignored_dir_name(dname: str, ex_masks: Optional[list] = None) -> bool:
 
 def _safe_walk_library(lib_root: Path, ex_masks: Optional[list] = None):
     """Walk library tree following symlinks safely with cycle detection and permission error resilience."""
-    visited_real = set()
-    try:
-        st = lib_root.stat()
-        visited_real.add((st.st_dev, st.st_ino))
-    except OSError:
-        pass
-
     for root, dirs, files in os.walk(lib_root, topdown=True, followlinks=True):
         kept_dirs = []
+        root_real = None
         for d in dirs:
             if _is_ignored_dir_name(d, ex_masks):
                 continue
             dp = Path(root) / d
             try:
-                st = dp.stat()
-                dev_ino = (st.st_dev, st.st_ino)
-                if dev_ino in visited_real:
-                    continue
-                visited_real.add(dev_ino)
+                if dp.is_symlink():
+                    if not dp.exists():
+                        continue
+                    if root_real is None:
+                        root_real = os.path.realpath(root)
+                    target_real = os.path.realpath(dp)
+                    # Prevent infinite recursion if symlink points to an ancestor directory
+                    if root_real == target_real or root_real.startswith(target_real.rstrip("/") + "/"):
+                        continue
                 kept_dirs.append(d)
             except OSError:
                 continue
@@ -1073,6 +1137,7 @@ class SettingsUpdateRequest(BaseModel):
     thumb_quality_400: Optional[int] = None
     thumb_quality_1200: Optional[int] = None
     lite_mode: Optional[bool] = None
+    exports_dir: Optional[str] = None
 
 
 class LibraryUpsertRequest(BaseModel):
@@ -1177,6 +1242,8 @@ def update_settings(req: SettingsUpdateRequest, user: dict = Depends(get_current
     q1200 = prev_q1200 if req.thumb_quality_1200 is None else max(1, min(100, int(req.thumb_quality_1200)))
     prev_lite = bool(db.get("settings", {}).get("lite_mode", False))
     lite_mode = prev_lite if req.lite_mode is None else bool(req.lite_mode)
+    prev_exports_dir = (db.get("settings", {}).get("exports_dir") or "").strip()
+    exports_dir = prev_exports_dir if req.exports_dir is None else req.exports_dir.strip()
     db["settings"] = {
         "gallery_title": req.gallery_title.strip(),
         "show_exif": req.show_exif,
@@ -1189,6 +1256,7 @@ def update_settings(req: SettingsUpdateRequest, user: dict = Depends(get_current
         "thumb_quality_400": q400,
         "thumb_quality_1200": q1200,
         "lite_mode": lite_mode,
+        "exports_dir": exports_dir,
         "libraries": existing_libs
     }
     save_db(db)
@@ -1586,17 +1654,27 @@ def list_users(user: dict = Depends(get_current_user)):
 
 
 @app.post("/api/users")
-def save_user(req: UserUpsertRequest, user: dict = Depends(get_current_user)):
+def save_user(req: UserUpsertRequest, response: Response, user: dict = Depends(get_current_user)):
     if user["role"] != "admin":
         raise HTTPException(status_code=403, detail="Admin only")
     uname = req.username.strip()
     if not uname:
         raise HTTPException(status_code=400, detail="Username required")
     db = load_db()
-    existing = db.setdefault("users", {}).get(uname)
+    users_dict = db.setdefault("users", {})
+    existing = users_dict.get(uname)
     orig_name = (req.original_username or "").strip()
-    if orig_name and orig_name != uname and orig_name in db.get("users", {}):
-        old_data = db["users"].pop(orig_name)
+
+    # Check if this update would leave the system with zero admins
+    projected_roles = {k: v.get("role", "user") for k, v in users_dict.items()}
+    if orig_name and orig_name != uname and orig_name in projected_roles:
+        projected_roles.pop(orig_name, None)
+    projected_roles[uname] = req.role
+    if not any(r == "admin" for r in projected_roles.values()):
+        raise HTTPException(status_code=400, detail="At least one admin user must remain")
+
+    if orig_name and orig_name != uname and orig_name in users_dict:
+        old_data = users_dict.pop(orig_name)
         if not existing:
             existing = old_data
             if orig_name in db.get("favorites", {}):
@@ -1606,7 +1684,7 @@ def save_user(req: UserUpsertRequest, user: dict = Depends(get_current_user)):
 
     pw_hash = existing["password"] if (existing and not req.password) else hashlib.sha256(req.password.encode()).hexdigest()
     def_lib = (req.default_library or "").strip()
-    db["users"][uname] = {
+    users_dict[uname] = {
         "password": pw_hash,
         "role": req.role,
         "mode": req.mode,
@@ -1615,7 +1693,13 @@ def save_user(req: UserUpsertRequest, user: dict = Depends(get_current_user)):
         "default_library": def_lib if def_lib and def_lib != "auto" else None
     }
     save_db(db)
-    return {"status": "ok"}
+
+    # Refresh auth cookie if the logged-in admin renamed themselves or updated their own account
+    if (orig_name and orig_name == user["username"]) or uname == user["username"]:
+        token = create_token(uname, req.role)
+        response.set_cookie(key="pixie_token", value=token, httponly=True, max_age=86400 * 30, samesite="lax")
+
+    return {"status": "ok", "username": uname}
 
 
 @app.delete("/api/users/{uname}")
@@ -1625,8 +1709,13 @@ def delete_user(uname: str, user: dict = Depends(get_current_user)):
     if uname == user["username"]:
         raise HTTPException(status_code=400, detail="Cannot delete yourself")
     db = load_db()
-    if uname in db.get("users", {}):
-        del db["users"][uname]
+    users_dict = db.get("users", {})
+    if uname in users_dict:
+        remaining_admins = [k for k, v in users_dict.items() if k != uname and v.get("role") == "admin"]
+        if not remaining_admins:
+            raise HTTPException(status_code=400, detail="At least one admin user must remain")
+        del users_dict[uname]
+        db.get("favorites", {}).pop(uname, None)
         save_db(db)
     return {"status": "ok"}
 
@@ -1858,23 +1947,29 @@ def _collect_user_favorites_for_export(
     return items
 
 
+class ExportDirUpdateRequest(BaseModel):
+    exports_dir: str = ""
+
+
 def run_export_favorites_task(
     items: list[tuple[Path, str]],
     username: str,
     lib_scope: str,
     lib_display_name: str,
     media_type: str,
-    max_part_gb: float
+    max_part_gb: float,
+    target_exports_dir: Optional[Path] = None
 ):
-    """Write user's favorite media files into uncompressed (ZIP_STORED) part archives in EXPORTS_DIR."""
+    """Write user's favorite media files into uncompressed (ZIP_STORED) part archives in exports directory."""
     global export_status
+    exports_dir = target_exports_dir or get_exports_dir()
     created_files = []
     zf = None
     current_tmp_path = None
     current_final_path = None
 
     try:
-        EXPORTS_DIR.mkdir(parents=True, exist_ok=True)
+        exports_dir.mkdir(parents=True, exist_ok=True)
         ts = time.strftime("%Y-%m-%d_%H-%M-%S")
         safe_user = _sanitize_archive_segment(username, "user").replace(" ", "_")
         if lib_scope == "all":
@@ -1890,8 +1985,8 @@ def run_export_favorites_task(
 
         def _open_part(idx: int):
             nonlocal zf, current_tmp_path, current_final_path
-            current_tmp_path = EXPORTS_DIR / f".{base_name}_part{idx}.zip.tmp"
-            current_final_path = EXPORTS_DIR / f"{base_name}_part{idx}.zip"
+            current_tmp_path = exports_dir / f".{base_name}_part{idx}.zip.tmp"
+            current_final_path = exports_dir / f"{base_name}_part{idx}.zip"
             zf = zipfile.ZipFile(
                 current_tmp_path,
                 "w",
@@ -1958,7 +2053,7 @@ def run_export_favorites_task(
             _close_part()
             if len(created_files) == 1:
                 only_file = created_files[0]
-                single_name = EXPORTS_DIR / f"{base_name}.zip"
+                single_name = exports_dir / f"{base_name}.zip"
                 only_file.replace(single_name)
                 created_files[0] = single_name
 
@@ -1987,6 +2082,23 @@ def run_export_favorites_task(
         gc.collect()
 
 
+@app.post("/api/exports/dir")
+def update_exports_dir(req: ExportDirUpdateRequest, user: dict = Depends(get_current_user)):
+    if user["role"] != "admin":
+        raise HTTPException(status_code=403, detail="Admin only")
+    db = load_db()
+    custom = (req.exports_dir or "").strip()
+    db.setdefault("settings", {})["exports_dir"] = custom
+    save_db(db)
+    resolved = get_exports_dir(db)
+    return {
+        "status": "ok",
+        "exports_dir": str(resolved),
+        "configured_exports_dir": custom,
+        "available_export_dirs": get_available_export_dirs()
+    }
+
+
 @app.post("/api/exports/favorites")
 def start_export_favorites(
     req: ExportFavoritesRequest,
@@ -2013,6 +2125,7 @@ def start_export_favorites(
 
     max_part_gb = max(0.0, float(req.max_part_gb or 0.0))
     lib_display_name = "all" if req.lib == "all" else _get_library_display_name(req.lib, db)
+    target_exports_dir = get_exports_dir(db)
 
     with export_lock:
         if export_status["running"]:
@@ -2038,7 +2151,8 @@ def start_export_favorites(
         req.lib,
         lib_display_name,
         req.media_type,
-        max_part_gb
+        max_part_gb,
+        target_exports_dir
     )
     return {"status": "started", "progress": export_status.copy()}
 
@@ -2060,7 +2174,10 @@ def get_export_status(user: dict = Depends(get_current_user)):
         res = export_status.copy()
 
     if is_admin:
-        res["exports_dir"] = str(EXPORTS_DIR)
+        db = load_db()
+        res["exports_dir"] = str(get_exports_dir(db))
+        res["configured_exports_dir"] = (db.get("settings", {}).get("exports_dir") or "").strip()
+        res["available_export_dirs"] = get_available_export_dirs()
         res["busy_by_other"] = False
         return res
 
@@ -2115,8 +2232,9 @@ def download_export_file(filename: str, user: dict = Depends(get_current_user)):
         if not own_created and not clean_name.startswith(f"{safe_user}_"):
             raise HTTPException(status_code=403, detail="Access denied")
 
-    target = (EXPORTS_DIR / clean_name).resolve()
-    if not str(target).startswith(str(EXPORTS_DIR)) or not target.is_file():
+    exports_dir = get_exports_dir(db)
+    target = (exports_dir / clean_name).resolve()
+    if not str(target).startswith(str(exports_dir)) or not target.is_file():
         raise HTTPException(status_code=404, detail="Archive not found")
 
     safe_dl = quote(clean_name)

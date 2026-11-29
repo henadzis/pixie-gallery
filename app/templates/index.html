@@ -1024,9 +1024,22 @@
               <div class="bg-stone-50 dark:bg-[#202020] border border-stone-200 dark:border-stone-800 p-4 space-y-4">
                 <p class="text-xs text-stone-500 dark:text-stone-400 leading-relaxed" data-i18n="exports_desc">Собирает все избранные файлы выбранного пользователя в ZIP-архивы без сжатия (уровень 0) и сохраняет их в папку экспорта на NAS. При превышении лимита архив автоматически разбивается на независимые части.</p>
 
-                <div id="export-dir-box" class="admin-only-setting text-xs text-stone-600 dark:text-stone-300 bg-white dark:bg-[#121212] border border-stone-200 dark:border-stone-700 px-3 py-2 flex flex-wrap items-center gap-2">
-                  <span class="font-semibold uppercase tracking-wider text-stone-500" data-i18n="exports_dir_label">Папка на сервере:</span>
-                  <code id="export-dir-path" class="font-mono text-[11px] break-all">/exports</code>
+                <div id="export-dir-box" class="admin-only-setting text-xs text-stone-600 dark:text-stone-300 bg-white dark:bg-[#121212] border border-stone-200 dark:border-stone-700 px-3 py-2 space-y-2">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex flex-wrap items-center gap-2">
+                      <span class="font-semibold uppercase tracking-wider text-stone-500" data-i18n="exports_dir_label">Папка на сервере:</span>
+                      <code id="export-dir-path" class="font-mono text-[11px] break-all">/exports</code>
+                    </div>
+                    <button type="button" onclick="toggleExportDirEdit()" id="btn-edit-export-dir" class="text-[11px] uppercase tracking-wider text-stone-500 hover:text-stone-900 dark:hover:text-stone-100 underline transition" data-i18n="btn_edit">Изменить</button>
+                  </div>
+                  <div id="export-dir-edit-row" class="hidden pt-1 border-t border-stone-200 dark:border-stone-800 space-y-2">
+                    <div class="flex flex-wrap items-center gap-2">
+                      <input id="export-dir-input" type="text" placeholder="/exports" class="flex-1 min-w-[180px] border border-stone-300 dark:border-stone-700 bg-stone-50 dark:bg-[#1a1a1a] px-2.5 py-1.5 text-xs font-mono" />
+                      <button type="button" onclick="saveExportDirSetting()" class="bg-stone-900 hover:bg-black dark:bg-stone-100 dark:hover:bg-white dark:text-stone-900 text-white px-3 py-1.5 text-[11px] uppercase tracking-wider transition" data-i18n="btn_save">Сохранить</button>
+                      <button type="button" onclick="saveExportDirSetting('')" class="border border-stone-300 dark:border-stone-700 hover:border-stone-800 dark:hover:border-stone-300 px-2.5 py-1.5 text-[11px] uppercase tracking-wider transition" data-i18n="btn_auto">Авто</button>
+                    </div>
+                    <div id="export-dir-presets" class="flex flex-wrap items-center gap-1.5 text-[11px]"></div>
+                  </div>
                 </div>
 
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1273,6 +1286,9 @@
         exports_part_short: 'часть',
         exports_preparing: 'Подготовка...',
         exports_done: 'Готово',
+        btn_save: 'Сохранить',
+        btn_auto: 'Авто',
+        exports_detected_dirs: 'Доступные тома в контейнере:',
         cache_thumbs_label: 'Превью (.webp)',
         cache_video_label: 'Рендер видео (.mp4)',
         cache_total_label: 'Всего на диске',
@@ -1509,6 +1525,9 @@
         exports_part_short: 'part',
         exports_preparing: 'Preparing...',
         exports_done: 'Done',
+        btn_save: 'Save',
+        btn_auto: 'Auto',
+        exports_detected_dirs: 'Available container mounts:',
         cache_thumbs_label: 'Previews (.webp)',
         cache_video_label: 'Video Renders (.mp4)',
         cache_total_label: 'Total on Disk',
@@ -4048,6 +4067,41 @@
       if (textEl) textEl.textContent = t('status_stopping');
     }
 
+    function toggleExportDirEdit() {
+      const row = document.getElementById('export-dir-edit-row');
+      if (!row) return;
+      const isHidden = row.classList.toggle('hidden');
+      if (!isHidden) {
+        const inp = document.getElementById('export-dir-input');
+        const cur = document.getElementById('export-dir-path')?.textContent || '';
+        if (inp && !inp.value) inp.value = cur;
+        if (inp) inp.focus();
+      }
+    }
+
+    async function saveExportDirSetting(overridePath) {
+      const inp = document.getElementById('export-dir-input');
+      const val = typeof overridePath === 'string' ? overridePath : (inp ? inp.value.trim() : '');
+      const res = await fetch('/api/exports/dir', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ exports_dir: val })
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        alert(err.detail || 'Error');
+        return;
+      }
+      const data = await res.json();
+      if (appSettings) appSettings.exports_dir = data.configured_exports_dir || '';
+      const dirEl = document.getElementById('export-dir-path');
+      if (dirEl && data.exports_dir) dirEl.textContent = data.exports_dir;
+      if (inp) inp.value = data.configured_exports_dir || data.exports_dir || '';
+      const row = document.getElementById('export-dir-edit-row');
+      if (row) row.classList.add('hidden');
+      await pollExportStatus();
+    }
+
     async function pollExportStatus() {
       const res = await fetch('/api/exports/status');
       if (!res.ok) return;
@@ -4060,8 +4114,16 @@
       const cancelBtn = document.getElementById('export-cancel-btn');
       const resBox = document.getElementById('export-result-box');
       const resList = document.getElementById('export-created-list');
+      const presetsEl = document.getElementById('export-dir-presets');
 
       if (dirEl && st.exports_dir) dirEl.textContent = st.exports_dir;
+      if (presetsEl && Array.isArray(st.available_export_dirs) && st.available_export_dirs.length > 0) {
+        presetsEl.innerHTML = `<span class="text-stone-500">${t('exports_detected_dirs')}</span> ` +
+          st.available_export_dirs.map(d => {
+            const isCur = d === st.exports_dir;
+            return `<button type="button" onclick="saveExportDirSetting('${d.replace(/'/g, "\\'")}')" class="font-mono px-1.5 py-0.5 border ${isCur ? 'border-stone-800 dark:border-stone-200 bg-stone-200 dark:bg-stone-800 font-semibold' : 'border-stone-300 dark:border-stone-700 hover:border-stone-600'} transition">${d}</button>`;
+          }).join('');
+      }
 
       if (st.running) {
         if (st.busy_by_other) {
@@ -4486,10 +4548,17 @@
         })
       });
       if (res.ok) {
+        if (currentUser && origName && origName === currentUser.username && username !== origName) {
+          currentUser.username = username;
+          const badgeEl = document.getElementById('current-user-badge');
+          if (badgeEl) badgeEl.textContent = username;
+          const mobileUsernameEl = document.getElementById('mobile-current-user-badge');
+          if (mobileUsernameEl) mobileUsernameEl.textContent = username;
+        }
         resetUserForm();
         await loadUsersList();
       } else {
-        const err = await res.json();
+        const err = await res.json().catch(() => ({}));
         alert(err.detail || 'Error');
       }
     }
@@ -4497,7 +4566,12 @@
     async function deleteUser(encUname) {
       const uname = decodeURIComponent(encUname);
       if (!confirm(`${t('confirm_del_user')} ${uname}?`)) return;
-      await fetch(`/api/users/${encodeURIComponent(uname)}`, { method: 'DELETE' });
+      const res = await fetch(`/api/users/${encodeURIComponent(uname)}`, { method: 'DELETE' });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        alert(err.detail || 'Error');
+        return;
+      }
       await loadUsersList();
     }
 

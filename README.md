@@ -28,17 +28,20 @@ services:
     ports:
       - "8085:8000"
     volumes:
-      # Кэш миниатюр, базы настроек и перекодированные видео
+      # Кэш миниатюр, базы настроек (config_db.json, exif_cache.json) и перекодированные видео
       - /DATA/AppData/pixie-gallery/cache:/cache
       # Временные файлы
       - /DATA/AppData/pixie-gallery/tmp:/tmp
-      # Замените левую часть на фактический путь к вашей папке с фотографиями:
+      # Папка для выгрузки подготовленных ZIP-архивов на NAS (поддерживаются пути /exports и /export)
+      - /DATA/AppData/pixie-gallery/exports:/exports
+      # Основная библиотека фотографий (замените левую часть на фактический путь к вашей папке):
       - /DATA/Media/Photos:/photos:ro
       # Общий каталог медиа для подключения дополнительных библиотек через настройки (/media/...)
       - /DATA/Media:/media:ro
     environment:
       - PHOTOS_DIR=/photos
       - CACHE_DIR=/cache
+      - EXPORTS_DIR=/exports
       - TMPDIR=/tmp
       - GALLERY_TITLE=PORTFOLIO & ARCHIVE
       - ADMIN_USER=admin
@@ -57,3 +60,4 @@ services:
       title:
         en_us: Pixie Gallery
         ru_ru: Pixie Галерея
+```
