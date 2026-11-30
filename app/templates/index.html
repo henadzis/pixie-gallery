@@ -460,6 +460,13 @@
       <div class="flex items-center gap-3">
         <span id="lb-counter" class="font-medium"></span>
         <span id="lb-res-badge" class="text-[10px] tracking-[0.15em] px-2 py-0.5 border border-stone-300 dark:border-stone-700 text-stone-500 dark:text-stone-400">1200PX CACHE</span>
+        <div id="lb-video-quality-wrap" class="relative hidden">
+          <button type="button" id="lb-video-quality-btn" onclick="toggleVideoQualityMenu(event)" class="inline-flex items-center gap-1.5 text-[10px] tracking-[0.15em] px-2.5 py-1 border border-stone-300 dark:border-stone-700 hover:border-stone-800 dark:hover:border-stone-300 text-stone-600 dark:text-stone-300 bg-white/80 dark:bg-[#1a1a1a]/80 transition cursor-pointer">
+            <span id="lb-video-quality-label">VIDEO</span>
+            <svg class="w-3 h-3 opacity-70" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+          </button>
+          <div id="lb-video-quality-menu" class="hidden absolute left-0 mt-1.5 w-64 bg-white dark:bg-[#1a1a1a] border border-stone-200 dark:border-stone-700 shadow-xl z-40 py-1 text-[11px] tracking-wider uppercase"></div>
+        </div>
       </div>
 
       <div class="flex flex-wrap items-center gap-3 md:gap-5">
@@ -518,6 +525,11 @@
         </div>
         <div class="text-xs uppercase tracking-wider text-stone-700 dark:text-stone-200 font-semibold" id="lb-transcode-title" data-i18n="video_transcode_title">Формат требует перекодирования</div>
         <p class="text-[11px] text-stone-500 leading-relaxed" id="lb-transcode-desc" data-i18n="video_transcode_desc">Этот файл в контейнере MKV/AVI. Нажмите кнопку ниже, чтобы перекодировать ролик в кэш (1080p Web-Ready) для плавного воспроизведения.</p>
+        <div id="lb-transcode-res-group" class="flex flex-wrap items-center justify-center gap-1.5">
+          <button type="button" data-res="1080p" onclick="selectLightboxTranscodeRes('1080p')" class="lb-res-opt px-3 py-1.5 text-[11px] tracking-wider uppercase border border-stone-300 dark:border-stone-700 transition">1080p (Full HD)</button>
+          <button type="button" data-res="720p" onclick="selectLightboxTranscodeRes('720p')" class="lb-res-opt px-3 py-1.5 text-[11px] tracking-wider uppercase border border-stone-300 dark:border-stone-700 transition">720p (HD)</button>
+          <button type="button" data-res="480p" onclick="selectLightboxTranscodeRes('480p')" class="lb-res-opt px-3 py-1.5 text-[11px] tracking-wider uppercase border border-stone-300 dark:border-stone-700 transition">480p (SD)</button>
+        </div>
         <button type="button" id="lb-btn-start-transcode" onclick="startCurrentTranscode()" class="bg-stone-800 hover:bg-black dark:bg-stone-200 dark:hover:bg-white text-white dark:text-stone-900 px-5 py-2.5 text-xs uppercase tracking-widest transition flex items-center gap-2 shadow-sm">
           <span id="lb-transcode-btn-text" data-i18n="video_transcode_btn">Перекодировать для просмотра</span>
         </button>
@@ -527,6 +539,7 @@
           </div>
           <span class="text-[10px] text-stone-400 block" id="lb-transcode-pct" data-i18n="video_transcoding">Обработка через FFmpeg...</span>
         </div>
+        <button type="button" id="lb-btn-watch-original" onclick="switchVideoPlaybackMode('original')" class="hidden text-[11px] uppercase tracking-wider text-stone-500 hover:text-stone-900 dark:hover:text-stone-100 underline transition" data-i18n="video_watch_original_btn">Смотреть оригинал</button>
       </div>
 
       <button onclick="stepPhoto(1)" class="absolute right-2 md:right-6 p-3 text-stone-400 hover:text-black dark:hover:text-white transition z-20 bg-white/60 dark:bg-black/40 rounded-full">
@@ -849,20 +862,139 @@
 
             </div>
 
-            <!-- Единая область очистки (Избранное + Оптимизация кэша + Очистка кэша) -->
-            <div class="bg-stone-50 dark:bg-[#202020] border border-stone-200 dark:border-stone-800 p-4 space-y-3">
-              <div class="text-xs font-semibold uppercase tracking-wider text-stone-500" data-i18n="maintenance_cleanup_title">Очистка и оптимизация</div>
-              <div class="flex flex-wrap items-center gap-3">
+            <!-- БЛОК 1: СОЗДАНИЕ КЭША -->
+            <div id="maintenance-create-cache-block" class="admin-only-setting bg-stone-50 dark:bg-[#202020] border border-stone-200 dark:border-stone-800 p-4 space-y-4">
+              <div class="space-y-1">
+                <div class="text-xs font-semibold uppercase tracking-wider text-stone-700 dark:text-stone-200" data-i18n="maintenance_create_cache_title">1. Создание кэша</div>
+                <p class="text-[11px] text-stone-500" data-i18n="maintenance_create_cache_desc">При нажатии на создание будет предложено выбрать конкретную библиотеку или все библиотеки.</p>
+              </div>
+
+              <!-- Качество и прегенерация миниатюр -->
+              <div class="bg-white dark:bg-[#161616] border border-stone-200 dark:border-stone-800 p-3.5 space-y-3">
+                <div class="space-y-2.5">
+                  <div class="flex items-center gap-1.5">
+                    <span class="text-xs font-semibold uppercase tracking-wider text-stone-600 dark:text-stone-400" data-i18n="thumb_quality_title">Качество миниатюр (WEBP)</span>
+                    <span class="pixie-tip">
+                      <button type="button" class="pixie-tip-btn" aria-label="Info" onclick="togglePixieTip(event, this)">i</button>
+                      <span class="pixie-tip-box" data-i18n="tip_thumb_quality">Качество сжатия WEBP (1–100) для превью 400px и 1200px. Влияет на новые миниатюры; чтобы пересчитать старые, очистите кэш.</span>
+                    </span>
+                  </div>
+                  <div class="flex flex-wrap items-end gap-3">
+                    <div class="space-y-1">
+                      <label for="opt-thumb-quality-400" class="block text-[11px] uppercase tracking-wider text-stone-500" data-i18n="thumb_quality_400_label">400px (по умолч. 80)</label>
+                      <input id="opt-thumb-quality-400" type="number" min="1" max="100" step="1" class="w-28 border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#121212] px-3 py-2 text-xs" />
+                    </div>
+                    <div class="space-y-1">
+                      <label for="opt-thumb-quality-1200" class="block text-[11px] uppercase tracking-wider text-stone-500" data-i18n="thumb_quality_1200_label">1200px (по умолч. 85)</label>
+                      <input id="opt-thumb-quality-1200" type="number" min="1" max="100" step="1" class="w-28 border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#121212] px-3 py-2 text-xs" />
+                    </div>
+                    <button type="button" onclick="saveThumbQualitySettings()" class="bg-stone-900 hover:bg-black dark:bg-stone-100 dark:hover:bg-white dark:text-stone-900 text-white px-4 py-2 text-xs uppercase transition" data-i18n="btn_apply">Применить</button>
+                    <span id="thumb-quality-saved-msg" class="text-xs text-green-600 hidden" data-i18n="msg_saved">✓ Сохранено</span>
+                  </div>
+                </div>
+
+                <div class="border-t border-stone-200 dark:border-stone-800 pt-3 space-y-3">
+                  <div class="flex flex-wrap items-center gap-3">
+                    <div class="inline-flex items-center gap-1.5">
+                      <button type="button" onclick="openCacheLibraryModal('create_thumbs')" id="pregen-action-btn" class="inline-flex items-center gap-2 bg-stone-900 hover:bg-black dark:bg-stone-100 dark:hover:bg-white dark:text-stone-900 text-white px-4 py-2.5 text-xs tracking-[0.15em] uppercase transition">
+                        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+                        <span data-i18n="btn_pregen">Создать превью (400px / 1200px)</span>
+                      </button>
+                      <span class="pixie-tip">
+                        <button type="button" class="pixie-tip-btn" aria-label="Info" onclick="togglePixieTip(event, this)">i</button>
+                        <span class="pixie-tip-box" data-i18n="tip_pregen">Заранее создаёт миниатюры (400px и 1200px) и кэширует EXIF/видео-метаданные для файлов, чтобы галерея открывалась мгновенно.</span>
+                      </span>
+                    </div>
+                    <button type="button" onclick="cancelPregenerate()" id="pregen-cancel-btn" class="hidden inline-flex items-center gap-2 bg-red-600 hover:bg-red-700 text-white px-4 py-2.5 text-xs tracking-[0.15em] uppercase transition">
+                      <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="4" y="4" width="16" height="16"/></svg>
+                      <span data-i18n="btn_stop">Остановить</span>
+                    </button>
+                    <span id="pregen-status-text" class="text-xs text-stone-500"></span>
+                  </div>
+                  <div id="pregen-bar-wrap" class="hidden w-full bg-stone-200 dark:bg-stone-800 h-2 overflow-hidden">
+                    <div id="pregen-bar" class="bg-stone-800 dark:bg-stone-200 h-full transition-all duration-300" style="width: 0%"></div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Пакетное создание кэша видео -->
+              <div id="video-pregen-card" class="bg-white dark:bg-[#161616] border border-stone-200 dark:border-stone-800 p-3.5 space-y-3">
+                <div class="text-xs font-semibold uppercase tracking-wider text-stone-600 dark:text-stone-400" data-i18n="maintenance_video_section">Кэш видео (.mp4 H.264)</div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                  <div class="space-y-1">
+                    <label for="opt-video-pregen-res" class="block text-[10px] uppercase tracking-wider text-stone-500" data-i18n="video_pregen_res_label">Разрешение кэша</label>
+                    <select id="opt-video-pregen-res" class="w-full border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#121212] px-3 py-2 text-xs">
+                      <option value="1080p" data-i18n="video_res_1080p">1080p (Full HD — до 1920×1080)</option>
+                      <option value="720p" data-i18n="video_res_720p">720p (HD — до 1280×720, баланс)</option>
+                      <option value="480p" data-i18n="video_res_480p">480p (SD — до 854×480, длинные видео)</option>
+                    </select>
+                  </div>
+                  <div class="space-y-1">
+                    <label for="opt-video-pregen-scope" class="block text-[10px] uppercase tracking-wider text-stone-500" data-i18n="video_pregen_scope_label">Какие видео обрабатывать</label>
+                    <select id="opt-video-pregen-scope" class="w-full border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#121212] px-3 py-2 text-xs">
+                      <option value="unsupported" data-i18n="video_scope_unsupported">Только неподдерживаемые (MKV, AVI, MTS...)</option>
+                      <option value="unsupported_and_highres" data-i18n="video_scope_highres">Неподдерживаемые + выше разрешения (4K / 2K)</option>
+                      <option value="all" data-i18n="video_scope_all">Все видеофайлы (включая все MP4 / MOV)</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="flex flex-wrap items-center gap-3 pt-1">
+                  <div class="inline-flex items-center gap-1.5">
+                    <button type="button" onclick="openCacheLibraryModal('create_video')" id="video-pregen-action-btn" class="inline-flex items-center gap-2 bg-stone-900 hover:bg-black dark:bg-stone-100 dark:hover:bg-white dark:text-stone-900 text-white px-4 py-2.5 text-xs tracking-[0.15em] uppercase transition">
+                      <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+                      <span data-i18n="btn_video_pregen">Создать кэш видео</span>
+                    </button>
+                    <span class="pixie-tip">
+                      <button type="button" class="pixie-tip-btn" aria-label="Info" onclick="togglePixieTip(event, this)">i</button>
+                      <span class="pixie-tip-box" data-i18n="tip_video_pregen">Заранее перекодирует видео в сжатый веб-кэш выбранного разрешения (1080p/720p/480p). Ролики, у которых уже есть кэш в любом разрешении, пропускаются.</span>
+                    </span>
+                  </div>
+                  <button type="button" onclick="cancelVideoPregenerate()" id="video-pregen-cancel-btn" class="hidden inline-flex items-center gap-2 bg-red-600 hover:bg-red-700 text-white px-4 py-2.5 text-xs tracking-[0.15em] uppercase transition">
+                    <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="4" y="4" width="16" height="16"/></svg>
+                    <span data-i18n="btn_stop">Остановить</span>
+                  </button>
+                  <span id="video-pregen-status-text" class="text-xs text-stone-500"></span>
+                </div>
+                <div id="video-pregen-bar-wrap" class="hidden w-full bg-stone-200 dark:bg-stone-800 h-2 overflow-hidden">
+                  <div id="video-pregen-bar" class="bg-stone-800 dark:bg-stone-200 h-full transition-all duration-300" style="width: 0%"></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- БЛОК 2: УДАЛЕНИЕ И ОПТИМИЗАЦИЯ КЭША -->
+            <div id="maintenance-delete-cache-block" class="admin-only-setting bg-stone-50 dark:bg-[#202020] border border-stone-200 dark:border-stone-800 p-4 space-y-3.5">
+              <div class="space-y-1">
+                <div class="text-xs font-semibold uppercase tracking-wider text-stone-700 dark:text-stone-200" data-i18n="maintenance_delete_cache_title">2. Удаление и очистка кэша</div>
+                <p class="text-[11px] text-stone-500" data-i18n="maintenance_delete_cache_desc">При нажатии на удаление можно выбрать конкретную библиотеку или очистить кэш для всех библиотек сразу.</p>
+              </div>
+              <div class="flex flex-wrap items-center gap-2.5">
                 <div class="inline-flex items-center gap-1.5">
-                  <button type="button" onclick="clearAllFavorites()" class="border border-red-500 text-red-500 hover:bg-red-500 hover:text-white px-4 py-2.5 text-xs tracking-[0.15em] uppercase transition" data-i18n="btn_clear_fav">Очистить избранное</button>
+                  <button type="button" onclick="openCacheLibraryModal('delete_thumbs')" class="inline-flex items-center gap-2 border border-red-500 text-red-500 hover:bg-red-500 hover:text-white px-3.5 py-2.5 text-xs tracking-[0.12em] uppercase transition">
+                    <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                    <span data-i18n="btn_delete_thumbs_cache">Удалить кэш превью</span>
+                  </button>
+                </div>
+
+                <div class="inline-flex items-center gap-1.5">
+                  <button type="button" onclick="openCacheLibraryModal('delete_video')" class="inline-flex items-center gap-2 border border-red-500 text-red-500 hover:bg-red-500 hover:text-white px-3.5 py-2.5 text-xs tracking-[0.12em] uppercase transition">
+                    <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                    <span data-i18n="btn_delete_video_cache">Удалить кэш видео</span>
+                  </button>
+                </div>
+
+                <div class="inline-flex items-center gap-1.5">
+                  <button type="button" onclick="openCacheLibraryModal('delete_all')" class="inline-flex items-center gap-2 bg-red-600 hover:bg-red-700 text-white px-3.5 py-2.5 text-xs tracking-[0.12em] uppercase transition">
+                    <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                    <span data-i18n="btn_clear_cache">Удалить весь кэш</span>
+                  </button>
                   <span class="pixie-tip">
                     <button type="button" class="pixie-tip-btn" aria-label="Info" onclick="togglePixieTip(event, this)">i</button>
-                    <span class="pixie-tip-box" data-i18n="clear_fav_desc">Снять отметку «Избранное» со всех ваших фото и видео</span>
+                    <span class="pixie-tip-box" data-i18n="tip_clear_cache">Удаляет сгенерированные превью и транскодированные видео для выбранной библиотеки или всего архива. Настройки, библиотеки и пользователи сохраняются.</span>
                   </span>
                 </div>
 
-                <div class="admin-only-setting inline-flex items-center gap-1.5">
-                  <button type="button" onclick="optimizeCacheFiles()" id="btn-optimize-cache" class="inline-flex items-center gap-2 bg-stone-900 hover:bg-black dark:bg-stone-100 dark:hover:bg-white dark:text-stone-900 text-white px-4 py-2.5 text-xs tracking-[0.15em] uppercase transition">
+                <div class="inline-flex items-center gap-1.5">
+                  <button type="button" onclick="optimizeCacheFiles()" id="btn-optimize-cache" class="inline-flex items-center gap-2 bg-stone-900 hover:bg-black dark:bg-stone-100 dark:hover:bg-white dark:text-stone-900 text-white px-3.5 py-2.5 text-xs tracking-[0.12em] uppercase transition">
                     <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M21 12a9 9 0 0 1-9 9m9-9a9 9 0 0 0-9-9m9 9H3m9 9a9 9 0 0 1-9-9m9 9c1.66 0 3-4.03 3-9s-1.34-9-3-9m0 18c-1.66 0-3-4.03-3-9s1.34-9 3-9"/></svg>
                     <span data-i18n="btn_optimize_cache">Оптимизировать кэш</span>
                   </button>
@@ -871,93 +1003,22 @@
                     <span class="pixie-tip-box" data-i18n="tip_optimize_cache">Удаляет превью, транскоды и метаданные файлов, которых больше нет в библиотеках (или изменился mtime), битые .tmp.mp4 и лишний видеокэш сверх лимита. Запускается вручную, чтобы не нагружать диск при большой базе.</span>
                   </span>
                 </div>
-
-                <div class="admin-only-setting inline-flex items-center gap-1.5">
-                  <button type="button" onclick="clearCacheFiles()" class="inline-flex items-center gap-2 border border-red-500 text-red-500 hover:bg-red-500 hover:text-white px-4 py-2.5 text-xs tracking-[0.15em] uppercase transition">
-                    <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2-2v2"/></svg>
-                    <span data-i18n="btn_clear_cache">Очистить кэш</span>
-                  </button>
-                  <span class="pixie-tip">
-                    <button type="button" class="pixie-tip-btn" aria-label="Info" onclick="togglePixieTip(event, this)">i</button>
-                    <span class="pixie-tip-box" data-i18n="tip_clear_cache">Полностью удаляет все сгенерированные превью и транскодированные видео. Настройки, библиотеки и пользователи сохраняются.</span>
-                  </span>
-                </div>
               </div>
-              <div class="flex flex-wrap items-center gap-3">
-                <span id="fav-cleared-msg" class="text-xs text-green-600 hidden" data-i18n="msg_fav_cleared">✓ Избранное очищено</span>
-                <div id="optimize-result-msg" class="text-xs text-stone-600 dark:text-stone-400 hidden"></div>
-              </div>
+              <div id="optimize-result-msg" class="text-xs text-stone-600 dark:text-stone-400 hidden"></div>
             </div>
 
-            <!-- Качество и прегенерация миниатюр -->
-            <div class="admin-only-setting bg-stone-50 dark:bg-[#202020] border border-stone-200 dark:border-stone-800 p-4 space-y-4">
-              <div class="space-y-2.5">
-                <div class="flex items-center gap-1.5">
-                  <span class="text-xs font-semibold uppercase tracking-wider text-stone-600 dark:text-stone-400" data-i18n="thumb_quality_title">Качество миниатюр (WEBP)</span>
-                  <span class="pixie-tip">
-                    <button type="button" class="pixie-tip-btn" aria-label="Info" onclick="togglePixieTip(event, this)">i</button>
-                    <span class="pixie-tip-box" data-i18n="tip_thumb_quality">Качество сжатия WEBP (1–100) для превью 400px и 1200px. Влияет на новые миниатюры; чтобы пересчитать старые, очистите кэш.</span>
-                  </span>
-                </div>
-                <div class="flex flex-wrap items-end gap-3">
-                  <div class="space-y-1">
-                    <label for="opt-thumb-quality-400" class="block text-[11px] uppercase tracking-wider text-stone-500" data-i18n="thumb_quality_400_label">400px (по умолч. 80)</label>
-                    <input id="opt-thumb-quality-400" type="number" min="1" max="100" step="1" class="w-28 border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#121212] px-3 py-2 text-xs" />
-                  </div>
-                  <div class="space-y-1">
-                    <label for="opt-thumb-quality-1200" class="block text-[11px] uppercase tracking-wider text-stone-500" data-i18n="thumb_quality_1200_label">1200px (по умолч. 85)</label>
-                    <input id="opt-thumb-quality-1200" type="number" min="1" max="100" step="1" class="w-28 border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#121212] px-3 py-2 text-xs" />
-                  </div>
-                  <button type="button" onclick="saveThumbQualitySettings()" class="bg-stone-900 hover:bg-black dark:bg-stone-100 dark:hover:bg-white dark:text-stone-900 text-white px-4 py-2 text-xs uppercase transition" data-i18n="btn_apply">Применить</button>
-                  <span id="thumb-quality-saved-msg" class="text-xs text-green-600 hidden" data-i18n="msg_saved">✓ Сохранено</span>
-                </div>
-              </div>
-
-              <div class="border-t border-stone-200 dark:border-stone-800 pt-3 space-y-3">
-                <div class="flex flex-wrap items-center gap-3">
-                  <div class="inline-flex items-center gap-1.5">
-                    <button onclick="triggerPregenerate()" id="pregen-action-btn" class="inline-flex items-center gap-2 bg-stone-900 hover:bg-black dark:bg-stone-100 dark:hover:bg-white dark:text-stone-900 text-white px-4 py-2.5 text-xs tracking-[0.15em] uppercase transition">
-                      <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-                      <span data-i18n="btn_pregen">Создать превью (400px / 1200px)</span>
-                    </button>
-                    <span class="pixie-tip">
-                      <button type="button" class="pixie-tip-btn" aria-label="Info" onclick="togglePixieTip(event, this)">i</button>
-                      <span class="pixie-tip-box" data-i18n="tip_pregen">Заранее создаёт миниатюры (400px и 1200px) и кэширует EXIF/видео-метаданные для всех файлов, чтобы галерея открывалась мгновенно.</span>
-                    </span>
-                  </div>
-                  <button onclick="cancelPregenerate()" id="pregen-cancel-btn" class="hidden inline-flex items-center gap-2 bg-red-600 hover:bg-red-700 text-white px-4 py-2.5 text-xs tracking-[0.15em] uppercase transition">
-                    <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="4" y="4" width="16" height="16"/></svg>
-                    <span data-i18n="btn_stop">Остановить</span>
-                  </button>
-                  <span id="pregen-status-text" class="text-xs text-stone-500"></span>
-                </div>
-                <div id="pregen-bar-wrap" class="hidden w-full bg-stone-200 dark:bg-stone-800 h-2 overflow-hidden">
-                  <div id="pregen-bar" class="bg-stone-800 dark:bg-stone-200 h-full transition-all duration-300" style="width: 0%"></div>
-                </div>
-              </div>
-            </div>
-
-            <!-- Пакетный кэш видео (1080p) -->
-            <div id="video-pregen-card" class="admin-only-setting bg-stone-50 dark:bg-[#202020] border border-stone-200 dark:border-stone-800 p-4 space-y-3">
+            <!-- Блок очистки избранного (доступен всем пользователям) -->
+            <div class="bg-stone-50 dark:bg-[#202020] border border-stone-200 dark:border-stone-800 p-4 space-y-2.5">
+              <div class="text-xs font-semibold uppercase tracking-wider text-stone-500" data-i18n="settings_favorites">Избранное</div>
               <div class="flex flex-wrap items-center gap-3">
                 <div class="inline-flex items-center gap-1.5">
-                  <button type="button" onclick="triggerVideoPregenerate()" id="video-pregen-action-btn" class="inline-flex items-center gap-2 bg-stone-900 hover:bg-black dark:bg-stone-100 dark:hover:bg-white dark:text-stone-900 text-white px-4 py-2.5 text-xs tracking-[0.15em] uppercase transition">
-                    <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><polygon points="5 3 19 12 5 21 5 3"/></svg>
-                    <span data-i18n="btn_video_pregen">Создать кэш видео (1080p)</span>
-                  </button>
+                  <button type="button" onclick="clearAllFavorites()" class="border border-red-500 text-red-500 hover:bg-red-500 hover:text-white px-4 py-2.5 text-xs tracking-[0.15em] uppercase transition" data-i18n="btn_clear_fav">Очистить избранное</button>
                   <span class="pixie-tip">
                     <button type="button" class="pixie-tip-btn" aria-label="Info" onclick="togglePixieTip(event, this)">i</button>
-                    <span class="pixie-tip-box" data-i18n="tip_video_pregen">Заранее перекодирует в кэш только неподдерживаемые ролики (MKV/AVI/MTS и др.), уменьшая файлы выше 1080p до 1080p. Нативные MP4/MOV/WEBM не затрагиваются.</span>
+                    <span class="pixie-tip-box" data-i18n="clear_fav_desc">Снять отметку «Избранное» со всех ваших фото и видео</span>
                   </span>
                 </div>
-                <button type="button" onclick="cancelVideoPregenerate()" id="video-pregen-cancel-btn" class="hidden inline-flex items-center gap-2 bg-red-600 hover:bg-red-700 text-white px-4 py-2.5 text-xs tracking-[0.15em] uppercase transition">
-                  <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="4" y="4" width="16" height="16"/></svg>
-                  <span data-i18n="btn_stop">Остановить</span>
-                </button>
-                <span id="video-pregen-status-text" class="text-xs text-stone-500"></span>
-              </div>
-              <div id="video-pregen-bar-wrap" class="hidden w-full bg-stone-200 dark:bg-stone-800 h-2 overflow-hidden">
-                <div id="video-pregen-bar" class="bg-stone-800 dark:bg-stone-200 h-full transition-all duration-300" style="width: 0%"></div>
+                <span id="fav-cleared-msg" class="text-xs text-green-600 hidden" data-i18n="msg_fav_cleared">✓ Избранное очищено</span>
               </div>
             </div>
           </div>
@@ -1155,6 +1216,31 @@
           <button type="button" onclick="closeAlbumPicker(false)" class="border border-stone-300 dark:border-stone-700 px-4 py-2 text-xs uppercase transition" data-i18n="btn_cancel">Отмена</button>
           <button type="button" onclick="closeAlbumPicker(true)" class="bg-stone-900 hover:bg-black dark:bg-stone-100 dark:hover:bg-white dark:text-stone-900 text-white px-5 py-2 text-xs tracking-[0.15em] uppercase transition" data-i18n="btn_done">Готово</button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- МОДАЛЬНОЕ ОКНО ВЫБОРА БИБЛИОТЕКИ ДЛЯ СОЗДАНИЯ ИЛИ УДАЛЕНИЯ КЭША -->
+  <div id="cache-library-picker-modal" class="fixed inset-0 z-[70] hidden bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white dark:bg-[#181818] border border-stone-200 dark:border-stone-800 max-w-md w-full flex flex-col shadow-2xl overflow-hidden">
+      <div class="flex items-center justify-between border-b border-stone-200 dark:border-stone-800 px-5 py-4">
+        <h3 id="cache-lib-modal-title" class="serif-title text-base sm:text-lg tracking-[0.12em] uppercase">Выбор библиотеки</h3>
+        <button type="button" onclick="closeCacheLibraryModal()" class="text-stone-400 hover:text-black dark:hover:text-white p-1">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <div class="p-5 space-y-4 text-xs">
+        <p id="cache-lib-modal-desc" class="text-stone-500 dark:text-stone-400 leading-relaxed"></p>
+        <div class="space-y-1.5">
+          <div class="text-[11px] font-semibold uppercase tracking-wider text-stone-600 dark:text-stone-400" data-i18n="cache_modal_select_lib_label">Выберите библиотеку:</div>
+          <div id="cache-lib-modal-list" class="max-h-60 overflow-y-auto space-y-1.5 border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-[#121212] p-2.5"></div>
+        </div>
+      </div>
+
+      <div class="flex items-center justify-end gap-2 border-t border-stone-200 dark:border-stone-800 px-5 py-3.5 bg-stone-50 dark:bg-[#141414]">
+        <button type="button" onclick="closeCacheLibraryModal()" class="border border-stone-300 dark:border-stone-700 px-4 py-2 text-xs uppercase transition" data-i18n="btn_cancel">Отмена</button>
+        <button type="button" id="cache-lib-modal-confirm-btn" onclick="confirmCacheLibraryModal()" class="bg-stone-900 hover:bg-black dark:bg-stone-100 dark:hover:bg-white dark:text-stone-900 text-white px-5 py-2 text-xs tracking-[0.15em] uppercase transition">Запустить</button>
       </div>
     </div>
   </div>
@@ -1398,11 +1484,52 @@
         exports_busy_other: 'Сейчас создаётся архив другого пользователя. Подождите немного…',
         btn_download_archive: 'Скачать',
         video_codec_unsupported_title: 'Кодек видео не поддерживается браузером',
-        video_codec_unsupported_desc: 'Браузер не смог воспроизвести этот видеофайл напрямую. Нажмите кнопку ниже, чтобы перекодировать ролик в кэш (1080p MP4 H.264/AAC) для плавного просмотра.',
+        video_codec_unsupported_desc: 'Браузер не смог воспроизвести этот видеофайл напрямую. Выберите разрешение и нажмите кнопку ниже, чтобы перекодировать ролик в кэш (MP4 H.264/AAC) для плавного просмотра.',
         video_buffering_label: 'Кэширование видео…',
         lib_mode_all: 'Фото и видео',
         lib_mode_photo: 'Только фото',
-        lib_mode_video: 'Только видео'
+        lib_mode_video: 'Только видео',
+        maintenance_create_cache_title: '1. Создание кэша',
+        maintenance_create_cache_desc: 'При нажатии на создание будет предложено выбрать конкретную библиотеку или все библиотеки.',
+        maintenance_delete_cache_title: '2. Удаление и очистка кэша',
+        maintenance_delete_cache_desc: 'При нажатии на удаление можно выбрать конкретную библиотеку или очистить кэш для всех библиотек сразу.',
+        maintenance_video_section: 'Кэш видео (.mp4 H.264)',
+        video_pregen_res_label: 'Разрешение кэша',
+        video_pregen_scope_label: 'Какие видео обрабатывать',
+        video_res_1080p: '1080p (Full HD — до 1920×1080)',
+        video_res_720p: '720p (HD — до 1280×720, баланс)',
+        video_res_480p: '480p (SD — до 854×480, длинные видео)',
+        video_scope_unsupported: 'Только неподдерживаемые (MKV, AVI, MTS...)',
+        video_scope_highres: 'Неподдерживаемые + выше разрешения (4K / 2K)',
+        video_scope_all: 'Все видеофайлы (включая все MP4 / MOV)',
+        btn_video_pregen: 'Создать кэш видео',
+        tip_video_pregen: 'Заранее перекодирует видео в сжатый веб-кэш выбранного разрешения (1080p/720p/480p). Ролики, у которых уже есть кэш в любом разрешении, пропускаются.',
+        btn_delete_thumbs_cache: 'Удалить кэш превью',
+        btn_delete_video_cache: 'Удалить кэш видео',
+        btn_clear_cache: 'Удалить весь кэш',
+        cache_modal_select_lib_label: 'Выберите библиотеку:',
+        cache_modal_all_libs: 'Все библиотеки',
+        cache_modal_title_create_thumbs: 'Создание кэша превью',
+        cache_modal_desc_create_thumbs: 'Будут созданы миниатюры (400px и 1200px) и закэшированы метаданные для выбранной библиотеки или всех библиотек.',
+        cache_modal_title_create_video: 'Создание кэша видео',
+        cache_modal_desc_create_video: 'Будет запущено перекодирование видеофайлов в кэш. Выберите библиотеку для обработки:',
+        cache_modal_title_delete_thumbs: 'Удаление кэша превью (.webp)',
+        cache_modal_desc_delete_thumbs: 'Все сгенерированные миниатюры (.webp) и кэш EXIF для выбранной области будут удалены.',
+        cache_modal_title_delete_video: 'Удаление кэша видео (.mp4)',
+        cache_modal_desc_delete_video: 'Все транскодированные видеофайлы (.mp4) в кэше для выбранной области будут удалены.',
+        cache_modal_title_delete_all: 'Удаление всего кэша',
+        cache_modal_desc_delete_all: 'Будут удалены и миниатюры (.webp), и транскодированные видео (.mp4) для выбранной области. Оригиналы файлов и настройки не затрагиваются.',
+        cache_modal_btn_start: 'Запустить',
+        cache_modal_btn_delete: 'Удалить',
+        cache_deleted_summary: 'Удалено файлов кэша:',
+        video_quality_original: 'Оригинал',
+        video_quality_cache: 'Кэш',
+        video_quality_create_cache: 'Создать кэш',
+        video_quality_rebuild_cache: 'Пересоздать в',
+        video_quality_delete_cache: 'Удалить кэш ролика',
+        video_watch_original_btn: 'Смотреть оригинал',
+        video_manual_transcode_title: 'Создание сжатого кэша видео',
+        video_manual_transcode_desc: 'Перекодирование снизит разрешение и битрейт ролика для быстрой загрузки по сети без буферизации.'
       },
       en: {
         login_subtitle: 'Client Gallery Login',
@@ -1641,11 +1768,52 @@
         exports_busy_other: 'Another user archive export is in progress. Please wait…',
         btn_download_archive: 'Download',
         video_codec_unsupported_title: 'Video codec not supported by browser',
-        video_codec_unsupported_desc: 'Your browser cannot play this video file directly. Click below to transcode it into cache (1080p MP4 H.264/AAC) for smooth playback.',
+        video_codec_unsupported_desc: 'Your browser cannot play this video file directly. Choose a resolution and click below to transcode it into cache (MP4 H.264/AAC) for smooth playback.',
         video_buffering_label: 'Buffering video…',
         lib_mode_all: 'Photos & Videos',
         lib_mode_photo: 'Photos only',
-        lib_mode_video: 'Videos only'
+        lib_mode_video: 'Videos only',
+        maintenance_create_cache_title: '1. Create Cache',
+        maintenance_create_cache_desc: 'Clicking a creation button will prompt you to select a specific library or all libraries.',
+        maintenance_delete_cache_title: '2. Delete & Clean Cache',
+        maintenance_delete_cache_desc: 'Clicking a deletion button lets you choose a specific library or clear cache across all libraries.',
+        maintenance_video_section: 'Video Cache (.mp4 H.264)',
+        video_pregen_res_label: 'Cache Resolution',
+        video_pregen_scope_label: 'Videos to Process',
+        video_res_1080p: '1080p (Full HD — up to 1920×1080)',
+        video_res_720p: '720p (HD — up to 1280×720, balanced)',
+        video_res_480p: '480p (SD — up to 854×480, long videos)',
+        video_scope_unsupported: 'Unsupported formats only (MKV, AVI, MTS...)',
+        video_scope_highres: 'Unsupported + above target resolution (4K / 2K)',
+        video_scope_all: 'All video files (including all MP4 / MOV)',
+        btn_video_pregen: 'Build Video Cache',
+        tip_video_pregen: 'Pre-transcodes videos into compressed web cache at the selected resolution (1080p/720p/480p). Videos that already have a cached version in any resolution are skipped.',
+        btn_delete_thumbs_cache: 'Delete Previews Cache',
+        btn_delete_video_cache: 'Delete Video Cache',
+        btn_clear_cache: 'Delete All Cache',
+        cache_modal_select_lib_label: 'Select library:',
+        cache_modal_all_libs: 'All libraries',
+        cache_modal_title_create_thumbs: 'Generate Previews Cache',
+        cache_modal_desc_create_thumbs: 'Will generate 400px & 1200px thumbnails and cache metadata for the selected library or all libraries.',
+        cache_modal_title_create_video: 'Build Video Cache',
+        cache_modal_desc_create_video: 'Will start transcoding video files into web cache. Choose the target library:',
+        cache_modal_title_delete_thumbs: 'Delete Previews Cache (.webp)',
+        cache_modal_desc_delete_thumbs: 'All generated thumbnails (.webp) and EXIF cache for the selected scope will be deleted.',
+        cache_modal_title_delete_video: 'Delete Video Cache (.mp4)',
+        cache_modal_desc_delete_video: 'All transcoded video cache files (.mp4) for the selected scope will be deleted.',
+        cache_modal_title_delete_all: 'Delete All Cache',
+        cache_modal_desc_delete_all: 'Both thumbnails (.webp) and transcoded videos (.mp4) for the selected scope will be deleted. Original files and settings are preserved.',
+        cache_modal_btn_start: 'Start',
+        cache_modal_btn_delete: 'Delete',
+        cache_deleted_summary: 'Deleted cache files:',
+        video_quality_original: 'Original',
+        video_quality_cache: 'Cache',
+        video_quality_create_cache: 'Create Cache',
+        video_quality_rebuild_cache: 'Rebuild as',
+        video_quality_delete_cache: 'Delete Video Cache',
+        video_watch_original_btn: 'Watch Original',
+        video_manual_transcode_title: 'Create Compressed Video Cache',
+        video_manual_transcode_desc: 'Transcoding will reduce resolution and bitrate for smooth network streaming without buffering.'
       }
     };
 
@@ -2575,6 +2743,48 @@
       // Logic bounded to buttons directly now
     }
 
+    let albumMetaWarmTimer = null;
+
+    async function refreshDeferredVideoMeta(albumPath, libId, attempt = 1) {
+      if (albumMetaWarmTimer) {
+        clearTimeout(albumMetaWarmTimer);
+        albumMetaWarmTimer = null;
+      }
+      if (currentAlbumPath !== albumPath || currentLibraryId !== libId) return;
+      const hasPending = currentPhotos.some(p => p.media_type === 'video' && (p.duration === 'VIDEO' || (!p.width && !p.height)));
+      if (!hasPending || attempt > 4) return;
+
+      albumMetaWarmTimer = setTimeout(async () => {
+        if (currentAlbumPath !== albumPath || currentLibraryId !== libId) return;
+        try {
+          const res = await fetch(`/api/album/${encodeURIComponent(albumPath)}?lib=${encodeURIComponent(libId)}`);
+          if (!res.ok) return;
+          const updatedAlbum = await res.json();
+          if (currentAlbumPath !== albumPath || currentLibraryId !== libId) return;
+          let changed = false;
+          for (const up of (updatedAlbum.photos || [])) {
+            if (up.media_type !== 'video') continue;
+            const cur = currentPhotos.find(x => x.path === up.path);
+            if (cur && (cur.duration !== up.duration || cur.width !== up.width || cur.height !== up.height)) {
+              cur.duration = up.duration;
+              cur.duration_seconds = up.duration_seconds;
+              cur.width = up.width;
+              cur.height = up.height;
+              cur.video_info = up.video_info;
+              changed = true;
+            }
+          }
+          if (changed) {
+            renderAlbumPhotos();
+          }
+          const stillPending = currentPhotos.some(p => p.media_type === 'video' && (p.duration === 'VIDEO' || (!p.width && !p.height)));
+          if (stillPending && attempt < 4) {
+            refreshDeferredVideoMeta(albumPath, libId, attempt + 1);
+          }
+        } catch (e) {}
+      }, 2000);
+    }
+
     async function openAlbum(rawPath, updateHash = true) {
       const cleanPath = decodeURIComponent(rawPath).replace(/^\/+/, '');
       currentAlbumPath = cleanPath;
@@ -2615,6 +2825,7 @@
       showHomeView(false, false);
       renderAlbumPhotos();
       renderSiblingNav();
+      refreshDeferredVideoMeta(cleanPath, currentLibraryId);
     }
 
     function showHomeView(isHome = true, clearHash = true) {
@@ -3010,7 +3221,11 @@
       if (ov) ov.classList.add('hidden');
     }
 
-    function startPrebufferedVideoPlayback(video, streamUrl, posterUrl) {
+    let selectedTranscodeRes = localStorage.getItem('pixie_video_res') || '1080p';
+    let currentVideoStatus = null;
+    let currentVideoPlaybackMode = 'auto'; // 'original' | 'cache' | 'transcode'
+
+    function startPrebufferedVideoPlayback(video, streamUrl, posterUrl, resumeTime = 0) {
       hideVideoBufferOverlay();
       if (posterUrl) {
         video.setAttribute('poster', posterUrl);
@@ -3026,6 +3241,17 @@
       videoWaitingPrebuffered = true;
       video.preload = 'auto';
       video.src = streamUrl;
+      if (resumeTime > 0.5) {
+        const onMeta = () => {
+          video.removeEventListener('loadedmetadata', onMeta);
+          try {
+            if (video.duration && resumeTime < video.duration - 0.5) {
+              video.currentTime = resumeTime;
+            }
+          } catch (e) {}
+        };
+        video.addEventListener('loadedmetadata', onMeta);
+      }
       video.load();
 
       const startTime = Date.now();
@@ -3071,6 +3297,7 @@
         clearInterval(transcodePollTimer);
         transcodePollTimer = null;
       }
+      closeVideoQualityMenu();
       hideVideoBufferOverlay();
       const video = document.getElementById('lb-video');
       if (video) {
@@ -3082,6 +3309,204 @@
       }
       const wrap = document.getElementById('lb-transcode-wrap');
       if (wrap) wrap.classList.add('hidden');
+    }
+
+    function selectLightboxTranscodeRes(res) {
+      if (!['1080p', '720p', '480p'].includes(res)) res = '1080p';
+      selectedTranscodeRes = res;
+      localStorage.setItem('pixie_video_res', res);
+      document.querySelectorAll('#lb-transcode-res-group .lb-res-opt').forEach(btn => {
+        const isSel = btn.getAttribute('data-res') === res;
+        btn.classList.toggle('bg-stone-900', isSel);
+        btn.classList.toggle('text-white', isSel);
+        btn.classList.toggle('dark:bg-stone-100', isSel);
+        btn.classList.toggle('dark:text-stone-900', isSel);
+        btn.classList.toggle('border-stone-900', isSel);
+        btn.classList.toggle('dark:border-stone-100', isSel);
+      });
+    }
+
+    function toggleVideoQualityMenu(e) {
+      if (e) e.stopPropagation();
+      const menu = document.getElementById('lb-video-quality-menu');
+      if (!menu) return;
+      const willOpen = menu.classList.contains('hidden');
+      if (willOpen) {
+        renderVideoQualityMenu();
+        menu.classList.remove('hidden');
+      } else {
+        menu.classList.add('hidden');
+      }
+    }
+
+    function closeVideoQualityMenu() {
+      const menu = document.getElementById('lb-video-quality-menu');
+      if (menu) menu.classList.add('hidden');
+    }
+
+    function updateVideoQualityBadge() {
+      const item = displayedPhotos[currentIndex];
+      const lbl = document.getElementById('lb-video-quality-label');
+      if (!lbl || !item || item.media_type !== 'video') return;
+
+      if (currentVideoStatus && currentVideoStatus.status === 'processing') {
+        const pRes = (currentVideoStatus.processing_resolution || selectedTranscodeRes || '1080p').toUpperCase();
+        lbl.textContent = `FFMPEG ${pRes}…`;
+        return;
+      }
+
+      if (currentVideoPlaybackMode === 'cache' && currentVideoStatus && currentVideoStatus.transcoded && currentVideoStatus.cached_resolution) {
+        lbl.textContent = `${t('video_quality_cache').toUpperCase()} • ${currentVideoStatus.cached_resolution.toUpperCase()}`;
+        return;
+      }
+
+      if (item.is_native_video && currentVideoPlaybackMode === 'original') {
+        const origRes = (item.video_info && item.video_info.resolution) ? ` (${item.video_info.resolution})` : '';
+        lbl.textContent = `${t('video_quality_original').toUpperCase()}${origRes}`;
+        return;
+      }
+
+      if (currentVideoStatus && currentVideoStatus.transcoded && currentVideoStatus.cached_resolution) {
+        lbl.textContent = `${t('video_quality_cache').toUpperCase()} • ${currentVideoStatus.cached_resolution.toUpperCase()}`;
+      } else {
+        lbl.textContent = item.is_native_video ? t('video_quality_original').toUpperCase() : 'TRANSCODE';
+      }
+    }
+
+    function renderVideoQualityMenu() {
+      const item = displayedPhotos[currentIndex];
+      const menu = document.getElementById('lb-video-quality-menu');
+      if (!menu || !item || item.media_type !== 'video') return;
+
+      const st = currentVideoStatus || {
+        status: item.is_native_video ? 'ready' : 'needs_transcoding',
+        is_native: item.is_native_video,
+        transcoded: Boolean(item.cached_resolution),
+        cached_resolution: item.cached_resolution || null,
+        cached_size_str: ''
+      };
+
+      const rows = [];
+
+      if (item.is_native_video) {
+        const isOrigActive = currentVideoPlaybackMode === 'original';
+        const origRes = (item.video_info && item.video_info.resolution) ? ` (${item.video_info.resolution})` : '';
+        rows.push(`
+          <button type="button" onclick="switchVideoPlaybackMode('original')" class="w-full text-left px-3.5 py-2 flex items-center justify-between hover:bg-stone-100 dark:hover:bg-stone-800 transition ${isOrigActive ? 'font-semibold text-stone-900 dark:text-white bg-stone-50 dark:bg-stone-800/60' : 'text-stone-600 dark:text-stone-300'}">
+            <span>${t('video_quality_original')}${origRes}</span>
+            <span>${isOrigActive ? '✓' : ''}</span>
+          </button>
+        `);
+      }
+
+      const resolutions = [
+        { key: '1080p', label: '1080p (Full HD)' },
+        { key: '720p',  label: '720p (HD)' },
+        { key: '480p',  label: '480p (SD)' }
+      ];
+
+      resolutions.forEach(r => {
+        const isThisCached = st.transcoded && st.cached_resolution === r.key;
+        const isThisActive = isThisCached && currentVideoPlaybackMode === 'cache';
+        const isThisProcessing = st.status === 'processing' && st.processing_resolution === r.key;
+
+        if (isThisCached) {
+          const sizeSuffix = st.cached_size_str ? ` • ${st.cached_size_str}` : '';
+          rows.push(`
+            <button type="button" onclick="switchVideoPlaybackMode('cache')" class="w-full text-left px-3.5 py-2 flex items-center justify-between hover:bg-stone-100 dark:hover:bg-stone-800 transition ${isThisActive ? 'font-semibold text-stone-900 dark:text-white bg-stone-50 dark:bg-stone-800/60' : 'text-stone-600 dark:text-stone-300'}">
+              <span>${t('video_quality_cache')} ${r.key.toUpperCase()}${sizeSuffix}</span>
+              <span>${isThisActive ? '✓' : '●'}</span>
+            </button>
+          `);
+        } else if (!appSettings.lite_mode) {
+          const actionLabel = st.transcoded ? `${t('video_quality_rebuild_cache')} ${r.label}` : `${t('video_quality_create_cache')} ${r.label}`;
+          rows.push(`
+            <button type="button" onclick="triggerLightboxTranscodeWithRes('${r.key}')" class="w-full text-left px-3.5 py-2 flex items-center justify-between hover:bg-stone-100 dark:hover:bg-stone-800 transition text-stone-600 dark:text-stone-300">
+              <span>${isThisProcessing ? `⏳ ${r.label}…` : actionLabel}</span>
+              <span class="text-[10px] opacity-60">FFMPEG</span>
+            </button>
+          `);
+        }
+      });
+
+      if (st.transcoded && st.status !== 'processing') {
+        rows.push(`
+          <div class="border-t border-stone-200 dark:border-stone-700 my-1"></div>
+          <button type="button" onclick="deleteCurrentVideoCache()" class="w-full text-left px-3.5 py-2 flex items-center justify-between text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 transition">
+            <span>${t('video_quality_delete_cache')} (${(st.cached_resolution || '').toUpperCase()})</span>
+            <span>✕</span>
+          </button>
+        `);
+      }
+
+      menu.innerHTML = rows.join('');
+    }
+
+    function switchVideoPlaybackMode(mode) {
+      closeVideoQualityMenu();
+      const item = displayedPhotos[currentIndex];
+      if (!item || item.media_type !== 'video') return;
+      const video = document.getElementById('lb-video');
+      const wrap = document.getElementById('lb-transcode-wrap');
+      const resumeTime = (video && !video.classList.contains('hidden') && Number.isFinite(video.currentTime)) ? video.currentTime : 0;
+
+      if (mode === 'original' && item.is_native_video) {
+        if (transcodePollTimer) {
+          clearInterval(transcodePollTimer);
+          transcodePollTimer = null;
+        }
+        currentVideoPlaybackMode = 'original';
+        if (wrap) wrap.classList.add('hidden');
+        const sep = item.stream_url.includes('?') ? '&' : '?';
+        startPrebufferedVideoPlayback(video, `${item.stream_url}${sep}mode=original&_t=${Date.now()}`, item.preview, resumeTime);
+        updateVideoQualityBadge();
+      } else if (mode === 'cache' && currentVideoStatus && currentVideoStatus.transcoded) {
+        currentVideoPlaybackMode = 'cache';
+        if (wrap) wrap.classList.add('hidden');
+        const sep = item.stream_url.includes('?') ? '&' : '?';
+        startPrebufferedVideoPlayback(video, `${item.stream_url}${sep}mode=cache&_t=${Date.now()}`, item.preview, resumeTime);
+        updateVideoQualityBadge();
+      }
+    }
+
+    async function triggerLightboxTranscodeWithRes(res) {
+      closeVideoQualityMenu();
+      selectLightboxTranscodeRes(res);
+      showLightboxTranscodePrompt(false, true);
+      await startCurrentTranscode(res);
+    }
+
+    async function deleteCurrentVideoCache() {
+      closeVideoQualityMenu();
+      const item = displayedPhotos[currentIndex];
+      if (!item || item.media_type !== 'video') return;
+      try {
+        const res = await fetch(`/api/video/cache/${encodeURIComponent(item.path)}?lib=${encodeURIComponent(currentLibraryId)}`, {
+          method: 'DELETE'
+        });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          alert(err.detail || 'Error');
+          return;
+        }
+        item.cached_resolution = null;
+        currentVideoStatus = {
+          status: item.is_native_video ? 'ready' : 'needs_transcoding',
+          is_native: item.is_native_video,
+          transcoded: false,
+          cached_resolution: null,
+          cached_size_str: '',
+          processing_resolution: null
+        };
+        if (item.is_native_video) {
+          switchVideoPlaybackMode('original');
+        } else {
+          showLightboxTranscodePrompt(false);
+        }
+        updateVideoQualityBadge();
+      } catch (e) {
+        console.error(e);
+      }
     }
 
     function openLightbox(index) {
@@ -3159,17 +3584,32 @@
       updateLightbox(true);
     }
 
-    async function startCurrentTranscode() {
+    async function startCurrentTranscode(explicitRes = null) {
       const item = displayedPhotos[currentIndex];
       if (!item) return;
+      const resToUse = explicitRes || selectedTranscodeRes || '1080p';
+      selectLightboxTranscodeRes(resToUse);
+
       const btn = document.getElementById('lb-btn-start-transcode');
+      const resGroup = document.getElementById('lb-transcode-res-group');
       const prog = document.getElementById('lb-transcode-progress');
+      const pct = document.getElementById('lb-transcode-pct');
       if (btn) btn.classList.add('hidden');
+      if (resGroup) resGroup.classList.add('hidden');
       if (prog) prog.classList.remove('hidden');
+      if (pct) pct.textContent = `${t('video_transcoding')} (${resToUse.toUpperCase()})`;
+
+      currentVideoStatus = Object.assign({}, currentVideoStatus || {}, {
+        status: 'processing',
+        processing_resolution: resToUse
+      });
+      updateVideoQualityBadge();
 
       try {
-        await fetch(`/api/video/transcode/${encodeURIComponent(item.path)}?lib=${encodeURIComponent(currentLibraryId)}`, {
-          method: 'POST'
+        await fetch(`/api/video/transcode/${encodeURIComponent(item.path)}?lib=${encodeURIComponent(currentLibraryId)}&resolution=${encodeURIComponent(resToUse)}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ resolution: resToUse })
         });
       } catch (e) {
         console.error(e);
@@ -3191,19 +3631,28 @@
           const res = await fetch(`/api/video/status/${encodeURIComponent(itemPath)}?lib=${encodeURIComponent(currentLibraryId)}`);
           if (res.ok) {
             const data = await res.json();
-            if (data.status === 'ready') {
+            currentVideoStatus = data;
+            current.cached_resolution = data.cached_resolution || null;
+            if (data.status === 'ready' && data.transcoded) {
               clearInterval(transcodePollTimer);
               transcodePollTimer = null;
+              currentVideoPlaybackMode = 'cache';
               const video = document.getElementById('lb-video');
               const wrap = document.getElementById('lb-transcode-wrap');
               wrap.classList.add('hidden');
               const streamSep = current.stream_url.includes('?') ? '&' : '?';
-              startPrebufferedVideoPlayback(video, `${current.stream_url}${streamSep}_t=${Date.now()}`, current.preview);
+              startPrebufferedVideoPlayback(video, `${current.stream_url}${streamSep}mode=cache&_t=${Date.now()}`, current.preview);
+              updateVideoQualityBadge();
             } else if (data.status === 'error') {
               clearInterval(transcodePollTimer);
               transcodePollTimer = null;
               const pct = document.getElementById('lb-transcode-pct');
               if (pct) pct.textContent = 'Ошибка: ' + (data.error || 'FFmpeg error');
+              const resGroup = document.getElementById('lb-transcode-res-group');
+              const btn = document.getElementById('lb-btn-start-transcode');
+              if (resGroup && !appSettings.lite_mode) resGroup.classList.remove('hidden');
+              if (btn && !appSettings.lite_mode) btn.classList.remove('hidden');
+              updateVideoQualityBadge();
             }
           }
         } catch (e) {
@@ -3225,41 +3674,80 @@
       const wrap = document.getElementById('lb-transcode-wrap');
       const zoomBtn = document.getElementById('lb-zoom-btn');
       const badge = document.getElementById('lb-res-badge');
+      const vQualWrap = document.getElementById('lb-video-quality-wrap');
 
       if (item.media_type === 'video') {
         img.classList.add('hidden');
         if (zoomBtn) zoomBtn.classList.add('hidden');
-        badge.textContent = item.is_native_video ? 'VIDEO' : 'TRANSCODE';
+        if (badge) badge.classList.add('hidden');
+        if (vQualWrap) vQualWrap.classList.remove('hidden');
 
-        if (item.is_native_video) {
-          wrap.classList.add('hidden');
-          startPrebufferedVideoPlayback(video, item.stream_url, item.preview);
-        } else {
-          try {
-            const res = await fetch(`/api/video/status/${encodeURIComponent(item.path)}?lib=${encodeURIComponent(currentLibraryId)}`);
-            if (res.ok) {
-              const data = await res.json();
-              if (data.status === 'ready') {
-                wrap.classList.add('hidden');
-                startPrebufferedVideoPlayback(video, item.stream_url, item.preview);
-              } else if (data.status === 'processing') {
-                video.classList.add('hidden');
-                wrap.classList.remove('hidden');
-                document.getElementById('lb-transcode-title').textContent = t('video_transcode_title');
-                document.getElementById('lb-btn-start-transcode').classList.add('hidden');
-                document.getElementById('lb-transcode-progress').classList.remove('hidden');
-                pollTranscodeStatus(item.path);
-              } else {
-                showLightboxTranscodePrompt(false);
-              }
+        currentVideoStatus = {
+          status: item.is_native_video ? 'ready' : 'needs_transcoding',
+          is_native: item.is_native_video,
+          transcoded: Boolean(item.cached_resolution),
+          cached_resolution: item.cached_resolution || null,
+          cached_size_str: '',
+          processing_resolution: null
+        };
+        currentVideoPlaybackMode = item.cached_resolution ? 'cache' : (item.is_native_video ? 'original' : 'transcode');
+        updateVideoQualityBadge();
+
+        try {
+          const res = await fetch(`/api/video/status/${encodeURIComponent(item.path)}?lib=${encodeURIComponent(currentLibraryId)}`);
+          if (res.ok) {
+            const data = await res.json();
+            if (displayedPhotos[currentIndex] !== item) return;
+            currentVideoStatus = data;
+            item.cached_resolution = data.cached_resolution || null;
+
+            if (data.status === 'processing') {
+              video.classList.add('hidden');
+              wrap.classList.remove('hidden');
+              document.getElementById('lb-transcode-title').textContent = item.is_native_video ? t('video_manual_transcode_title') : t('video_transcode_title');
+              document.getElementById('lb-transcode-desc').textContent = item.is_native_video ? t('video_manual_transcode_desc') : t('video_transcode_desc');
+              document.getElementById('lb-btn-start-transcode').classList.add('hidden');
+              const resGroup = document.getElementById('lb-transcode-res-group');
+              if (resGroup) resGroup.classList.add('hidden');
+              const watchOrigBtn = document.getElementById('lb-btn-watch-original');
+              if (watchOrigBtn) watchOrigBtn.classList.toggle('hidden', !item.is_native_video);
+              document.getElementById('lb-transcode-progress').classList.remove('hidden');
+              const pct = document.getElementById('lb-transcode-pct');
+              if (pct) pct.textContent = `${t('video_transcoding')} (${(data.processing_resolution || '1080p').toUpperCase()})`;
+              updateVideoQualityBadge();
+              pollTranscodeStatus(item.path);
+            } else if (data.transcoded) {
+              currentVideoPlaybackMode = 'cache';
+              wrap.classList.add('hidden');
+              const sep = item.stream_url.includes('?') ? '&' : '?';
+              startPrebufferedVideoPlayback(video, `${item.stream_url}${sep}mode=cache`, item.preview);
+              updateVideoQualityBadge();
+            } else if (item.is_native_video) {
+              currentVideoPlaybackMode = 'original';
+              wrap.classList.add('hidden');
+              startPrebufferedVideoPlayback(video, item.stream_url, item.preview);
+              updateVideoQualityBadge();
+            } else {
+              currentVideoPlaybackMode = 'transcode';
+              showLightboxTranscodePrompt(false);
+              updateVideoQualityBadge();
             }
-          } catch (e) {
-            console.error(e);
+          } else if (item.is_native_video) {
+            wrap.classList.add('hidden');
+            startPrebufferedVideoPlayback(video, item.stream_url, item.preview);
+          }
+        } catch (e) {
+          console.error(e);
+          if (item.is_native_video) {
+            wrap.classList.add('hidden');
+            startPrebufferedVideoPlayback(video, item.stream_url, item.preview);
           }
         }
       } else {
         video.classList.add('hidden');
         wrap.classList.add('hidden');
+        if (vQualWrap) vQualWrap.classList.add('hidden');
+        if (badge) badge.classList.remove('hidden');
         img.classList.remove('hidden');
         if (zoomBtn) zoomBtn.classList.remove('hidden');
         badge.textContent = isZoomed ? t('badge_orig') : t('badge_preview');
@@ -3316,31 +3804,46 @@
       }
     }
 
-    function showLightboxTranscodePrompt(isCodecFallback = false) {
+    function showLightboxTranscodePrompt(isCodecFallback = false, isManualRequest = false) {
+      const item = displayedPhotos[currentIndex];
       const video = document.getElementById('lb-video');
       const wrap = document.getElementById('lb-transcode-wrap');
       const titleEl = document.getElementById('lb-transcode-title');
       const descEl = document.getElementById('lb-transcode-desc');
       const startBtn = document.getElementById('lb-btn-start-transcode');
+      const resGroup = document.getElementById('lb-transcode-res-group');
+      const watchOrigBtn = document.getElementById('lb-btn-watch-original');
       const prog = document.getElementById('lb-transcode-progress');
-      const badge = document.getElementById('lb-res-badge');
       if (video) {
         video.pause();
         video.classList.add('hidden');
       }
       if (wrap) wrap.classList.remove('hidden');
-      if (badge) badge.textContent = 'TRANSCODE';
+      selectLightboxTranscodeRes(selectedTranscodeRes);
       if (titleEl) {
-        titleEl.textContent = isCodecFallback ? t('video_codec_unsupported_title') : t('video_transcode_title');
+        if (isManualRequest) {
+          titleEl.textContent = t('video_manual_transcode_title');
+        } else {
+          titleEl.textContent = isCodecFallback ? t('video_codec_unsupported_title') : t('video_transcode_title');
+        }
       }
       if (appSettings.lite_mode) {
         if (startBtn) startBtn.classList.add('hidden');
+        if (resGroup) resGroup.classList.add('hidden');
         if (descEl) descEl.textContent = t('video_transcode_disabled_lite');
       } else {
         if (startBtn) startBtn.classList.remove('hidden');
+        if (resGroup) resGroup.classList.remove('hidden');
         if (descEl) {
-          descEl.textContent = isCodecFallback ? t('video_codec_unsupported_desc') : t('video_transcode_desc');
+          if (isManualRequest) {
+            descEl.textContent = t('video_manual_transcode_desc');
+          } else {
+            descEl.textContent = isCodecFallback ? t('video_codec_unsupported_desc') : t('video_transcode_desc');
+          }
         }
+      }
+      if (watchOrigBtn) {
+        watchOrigBtn.classList.toggle('hidden', !(item && item.is_native_video && !isCodecFallback));
       }
       if (prog) prog.classList.add('hidden');
     }
@@ -3943,8 +4446,115 @@
       await pollVideoPregenStatus();
     }
 
-    async function triggerVideoPregenerate() {
-      const res = await fetch('/api/video/pregenerate', { method: 'POST' });
+    let pendingCacheModalAction = null;
+
+    function getLibrariesForCacheModal() {
+      if (adminLibraries && adminLibraries.length > 0) return adminLibraries;
+      if (availableLibraries && availableLibraries.length > 0) return availableLibraries;
+      return [{ id: 'default', name: 'Default' }];
+    }
+
+    function openCacheLibraryModal(action) {
+      pendingCacheModalAction = action;
+      const modal = document.getElementById('cache-library-picker-modal');
+      const titleEl = document.getElementById('cache-lib-modal-title');
+      const descEl = document.getElementById('cache-lib-modal-desc');
+      const listEl = document.getElementById('cache-lib-modal-list');
+      const confirmBtn = document.getElementById('cache-lib-modal-confirm-btn');
+      if (!modal || !titleEl || !descEl || !listEl || !confirmBtn) return;
+
+      const isDelete = action.startsWith('delete_');
+      const titleMap = {
+        create_thumbs: t('cache_modal_title_create_thumbs'),
+        create_video:  t('cache_modal_title_create_video'),
+        delete_thumbs: t('cache_modal_title_delete_thumbs'),
+        delete_video:  t('cache_modal_title_delete_video'),
+        delete_all:    t('cache_modal_title_delete_all')
+      };
+      const descMap = {
+        create_thumbs: t('cache_modal_desc_create_thumbs'),
+        create_video:  t('cache_modal_desc_create_video'),
+        delete_thumbs: t('cache_modal_desc_delete_thumbs'),
+        delete_video:  t('cache_modal_desc_delete_video'),
+        delete_all:    t('cache_modal_desc_delete_all')
+      };
+
+      let titleText = titleMap[action] || '';
+      if (action === 'create_video') {
+        const resEl = document.getElementById('opt-video-pregen-res');
+        const chosenRes = resEl ? resEl.value.toUpperCase() : '1080P';
+        titleText += ` (${chosenRes})`;
+      }
+      titleEl.textContent = titleText;
+      descEl.textContent = descMap[action] || '';
+
+      confirmBtn.textContent = isDelete ? t('cache_modal_btn_delete') : t('cache_modal_btn_start');
+      if (isDelete) {
+        confirmBtn.className = 'bg-red-600 hover:bg-red-700 text-white px-5 py-2 text-xs tracking-[0.15em] uppercase transition';
+      } else {
+        confirmBtn.className = 'bg-stone-900 hover:bg-black dark:bg-stone-100 dark:hover:bg-white dark:text-stone-900 text-white px-5 py-2 text-xs tracking-[0.15em] uppercase transition';
+      }
+
+      const libs = getLibrariesForCacheModal();
+      let html = `
+        <label class="flex items-center gap-2.5 p-2 bg-white dark:bg-[#1a1a1a] border border-stone-200 dark:border-stone-800 cursor-pointer hover:border-stone-400 dark:hover:border-stone-600 transition">
+          <input type="radio" name="cache-modal-lib" value="all" checked class="accent-stone-900 dark:accent-stone-100" />
+          <span class="font-semibold uppercase tracking-wider">★ ${t('cache_modal_all_libs')}</span>
+        </label>
+      `;
+      for (const lib of libs) {
+        const pathHint = lib.path ? `<span class="text-[10px] text-stone-400 font-mono truncate block">${lib.path}</span>` : '';
+        html += `
+          <label class="flex items-start gap-2.5 p-2 bg-white dark:bg-[#1a1a1a] border border-stone-200 dark:border-stone-800 cursor-pointer hover:border-stone-400 dark:hover:border-stone-600 transition">
+            <input type="radio" name="cache-modal-lib" value="${lib.id}" class="mt-0.5 accent-stone-900 dark:accent-stone-100" />
+            <div class="min-w-0 flex-1">
+              <div class="font-medium truncate">${lib.name}</div>
+              ${pathHint}
+            </div>
+          </label>
+        `;
+      }
+      listEl.innerHTML = html;
+      modal.classList.remove('hidden');
+    }
+
+    function closeCacheLibraryModal() {
+      pendingCacheModalAction = null;
+      const modal = document.getElementById('cache-library-picker-modal');
+      if (modal) modal.classList.add('hidden');
+    }
+
+    async function confirmCacheLibraryModal() {
+      const action = pendingCacheModalAction;
+      if (!action) return;
+      const checked = document.querySelector('input[name="cache-modal-lib"]:checked');
+      const targetLib = checked ? checked.value : 'all';
+      closeCacheLibraryModal();
+
+      if (action === 'create_thumbs') {
+        await triggerPregenerate(targetLib);
+      } else if (action === 'create_video') {
+        await triggerVideoPregenerate(targetLib);
+      } else if (action === 'delete_thumbs') {
+        await clearCacheFiles(targetLib, 'thumbs');
+      } else if (action === 'delete_video') {
+        await clearCacheFiles(targetLib, 'video');
+      } else if (action === 'delete_all') {
+        await clearCacheFiles(targetLib, 'all');
+      }
+    }
+
+    async function triggerVideoPregenerate(targetLib = 'all') {
+      const resEl = document.getElementById('opt-video-pregen-res');
+      const scopeEl = document.getElementById('opt-video-pregen-scope');
+      const resolution = resEl ? resEl.value : '1080p';
+      const scope = scopeEl ? scopeEl.value : 'unsupported';
+
+      const res = await fetch('/api/video/pregenerate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ lib: targetLib, resolution, scope })
+      });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
         alert(err.detail || 'Error');
@@ -3996,7 +4606,8 @@
         const pct = st.total > 0 ? Math.round((st.processed / st.total) * 100) : 0;
         barEl.style.width = `${pct}%`;
         const fileLabel = st.current_file === 'SCANNING' ? t('status_scanning') : st.current_file;
-        textEl.textContent = `${st.processed} / ${st.total} (${pct}%) — ${fileLabel}`;
+        const resTag = st.resolution ? ` [${st.resolution.toUpperCase()}]` : '';
+        textEl.textContent = `${st.processed} / ${st.total} (${pct}%)${resTag} — ${fileLabel}`;
         const modalEl = document.getElementById('settings-modal');
         if (!videoPregenPollTimer && modalEl && !modalEl.classList.contains('hidden')) {
           videoPregenPollTimer = setInterval(pollVideoPregenStatus, 1500);
@@ -4042,20 +4653,34 @@
       }
     }
 
-    async function clearCacheFiles() {
-      if (!confirm(t('confirm_clear_cache'))) return;
-      const res = await fetch('/api/cache/clear', { method: 'POST' });
+    async function clearCacheFiles(targetLib = 'all', cacheType = 'all') {
+      const msgEl = document.getElementById('optimize-result-msg');
+      const res = await fetch('/api/cache/clear', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ lib: targetLib, cache_type: cacheType })
+      });
       if (res.ok) {
         const data = await res.json();
-        alert(`${t('alert_cache_cleared')} ${data.deleted_files}`);
+        if (msgEl) {
+          msgEl.textContent = `✓ ${t('cache_deleted_summary')} ${data.deleted_files} (${t('optimize_done_freed')} ${formatBytes(data.freed_bytes || 0)})`;
+          msgEl.classList.remove('hidden');
+        }
         await pollPregenStatus();
+      } else {
+        const err = await res.json().catch(() => ({}));
+        alert(err.detail || 'Error');
       }
     }
 
-    async function triggerPregenerate() {
+    async function triggerPregenerate(targetLib = 'all') {
       document.getElementById('pregen-action-btn').classList.add('hidden');
       document.getElementById('pregen-cancel-btn').classList.remove('hidden');
-      await fetch('/api/pregenerate', { method: 'POST' });
+      await fetch('/api/pregenerate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ lib: targetLib })
+      });
       pollPregenStatus();
       if (pregenPollTimer) clearInterval(pregenPollTimer);
       pregenPollTimer = setInterval(pollPregenStatus, 1500);
@@ -4706,7 +5331,23 @@
       await loadUsersList();
     }
 
+    window.addEventListener('click', (e) => {
+      const qualWrap = document.getElementById('lb-video-quality-wrap');
+      if (qualWrap && !qualWrap.contains(e.target)) {
+        closeVideoQualityMenu();
+      }
+    });
+
     window.addEventListener('keydown', (e) => {
+      const cacheLibModal = document.getElementById('cache-library-picker-modal');
+      if (cacheLibModal && !cacheLibModal.classList.contains('hidden')) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          closeCacheLibraryModal();
+        }
+        return;
+      }
+
       // Режим записи пользовательской горячей клавиши в настройках
       if (isRecordingFavHotkey) {
         e.preventDefault();
