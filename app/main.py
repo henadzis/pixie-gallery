@@ -1286,6 +1286,7 @@ def extract_video_metadata(video_path: Path) -> tuple[dict, bool]:
         "resolution": "",
         "video_codec": "",
         "audio_codec": "",
+        "audio_channels": 0,
         "container": container_label,
         "size_str": format_file_size(size),
         "size_bytes": size,
@@ -1310,7 +1311,7 @@ def extract_video_metadata(video_path: Path) -> tuple[dict, bool]:
                     cmd = [
                         "ffprobe",
                         "-v", "error",
-                        "-show_entries", "format=duration,tags:stream=width,height,codec_name,codec_type,duration,field_order",
+                        "-show_entries", "format=duration,tags:stream=width,height,codec_name,codec_type,duration,field_order,channels",
                         "-of", "json",
                         "pipe:0"
                     ]
@@ -1355,6 +1356,12 @@ def extract_video_metadata(video_path: Path) -> tuple[dict, bool]:
                                     meta["is_interlaced"] = fo in ("tt", "bb", "tb", "bt")
                             elif ctype == "audio" and not meta["audio_codec"]:
                                 meta["audio_codec"] = (st.get("codec_name") or "").upper()
+                                try:
+                                    ch = int(st.get("channels") or 0)
+                                    if ch > 0:
+                                        meta["audio_channels"] = ch
+                                except (TypeError, ValueError):
+                                    pass
                         if first_dur > 0:
                             if first_bytes > 0 and total_iso_bytes > first_bytes:
                                 total_dur = first_dur * (total_iso_bytes / first_bytes)
@@ -1368,7 +1375,7 @@ def extract_video_metadata(video_path: Path) -> tuple[dict, bool]:
                 cmd = [
                     "ffprobe",
                     "-v", "error",
-                    "-show_entries", "format=duration,size,tags:stream=width,height,codec_name,codec_type,duration,field_order",
+                    "-show_entries", "format=duration,size,tags:stream=width,height,codec_name,codec_type,duration,field_order,channels",
                     "-of", "json",
                     str(pt)
                 ]
@@ -1413,6 +1420,12 @@ def extract_video_metadata(video_path: Path) -> tuple[dict, bool]:
                                     meta["is_interlaced"] = fo in ("tt", "bb", "tb", "bt")
                             elif ctype == "audio" and not meta["audio_codec"]:
                                 meta["audio_codec"] = (st.get("codec_name") or "").upper()
+                                try:
+                                    ch = int(st.get("channels") or 0)
+                                    if ch > 0:
+                                        meta["audio_channels"] = ch
+                                except (TypeError, ValueError):
+                                    pass
 
         if total_dur > 0:
             meta["duration"] = total_dur
@@ -1595,10 +1608,80 @@ def _get_video_encode_profile(resolution: str, db: Optional[dict] = None) -> dic
         "max_long": base["max_long"],
         "max_short": base["max_short"],
         "crf": str(crf_val),
+        "maxrate_mbps": maxrate_mbps,
         "maxrate": f"{maxrate_mbps:g}M",
         "bufsize": f"{bufsize_mbps:g}M",
         "preset": preset,
         "ab": base["ab"],
+        "ac": "2",
+        "effective_tier": norm_res,
+    }
+
+
+def _resolve_effective_encode_profile(
+    requested_res: str,
+    src_width: int = 0,
+    src_height: int = 0,
+    src_audio_channels: int = 0,
+    db: Optional[dict] = None
+) -> dict:
+    """
+    Auto-cap encoding parameters (CRF, maxrate, audio bitrate/channels) to the source video's
+    actual resolution so tiny 240p/360p/480p videos don't waste 720p/1080p bitrates or inflate
+    mono phone audio to 128k stereo, while preserving the requested scale ceiling (no upscaling).
+    """
+    req_norm = _normalize_video_cache_resolution(requested_res)
+    req_profile = _get_video_encode_profile(req_norm, db)
+
+    w = max(0, int(src_width or 0))
+    h = max(0, int(src_height or 0))
+    short_side = min(w, h) if (w > 0 and h > 0) else 0
+    long_side = max(w, h) if (w > 0 and h > 0) else 0
+
+    # Determine effective quality tier (never higher than requested_res)
+    tier_order = {"1080p": 3, "720p": 2, "480p": 1}
+    eff_res = req_norm
+    if short_side > 0:
+        if short_side <= 576 and long_side <= 854:
+            src_tier = "480p"
+        elif short_side <= 720 and long_side <= 1280:
+            src_tier = "720p"
+        else:
+            src_tier = "1080p"
+        if tier_order[src_tier] < tier_order[req_norm]:
+            eff_res = src_tier
+
+    eff_profile = _get_video_encode_profile(eff_res, db)
+    maxrate_mbps = float(eff_profile["maxrate_mbps"])
+    ab = eff_profile["ab"]
+    effective_tier = eff_res
+
+    # Extra bitrate & audio caps for tiny low-res videos (360p / 240p old phones)
+    if short_side > 0 and short_side <= 240 and long_side <= 480:
+        maxrate_mbps = min(maxrate_mbps, 0.5)
+        ab = "64k"
+        effective_tier = "240p"
+    elif short_side > 0 and short_side <= 360 and long_side <= 640:
+        maxrate_mbps = min(maxrate_mbps, 0.9)
+        ab = "64k"
+        effective_tier = "360p"
+
+    maxrate_mbps = round(max(0.2, maxrate_mbps), 2)
+    bufsize_mbps = round(maxrate_mbps * 2.0, 2)
+    ac = "1" if int(src_audio_channels or 0) == 1 else "2"
+
+    return {
+        # Keep scale ceiling from requested profile (e.g. PAL DVD 720x576 stays 576p when target is 720p)
+        "max_long": req_profile["max_long"],
+        "max_short": req_profile["max_short"],
+        "crf": eff_profile["crf"],
+        "maxrate_mbps": maxrate_mbps,
+        "maxrate": f"{maxrate_mbps:g}M",
+        "bufsize": f"{bufsize_mbps:g}M",
+        "preset": eff_profile["preset"],
+        "ab": ab,
+        "ac": ac,
+        "effective_tier": effective_tier,
     }
 
 
@@ -1831,25 +1914,37 @@ def transcode_video_worker(
 ) -> tuple[bool, str]:
     norm_res = _normalize_video_cache_resolution(resolution)
     db = load_db()
-    profile = _get_video_encode_profile(norm_res, db)
-    max_long = profile["max_long"]
-    max_short = profile["max_short"]
-    scale_filter = f"scale='if(gte(iw,ih),min({max_long},iw),min({max_short},iw))':-2"
-    deint_filter, eff_deint = _resolve_deinterlace_filter(orig_path, lib_id, rel_path, db, explicit_mode=deinterlace_mode)
-    vf_chain = f"{deint_filter},{scale_filter}" if deint_filter else scale_filter
     label = display_name or _get_item_display_name(orig_path, orig_path.parent)
 
-    # Determine duration for live progress & ETA
+    # Read or probe metadata first so we have duration (ETA), resolution, and audio channels
+    # for smart low-res encoding profile auto-capping
     duration_sec = 0.0
+    src_w = 0
+    src_h = 0
+    src_audio_ch = 0
     try:
         cached_vmeta, _, _ = _peek_video_meta_cached(orig_path)
-        if cached_vmeta and float(cached_vmeta.get("duration") or 0) > 0:
-            duration_sec = float(cached_vmeta.get("duration") or 0)
+        if cached_vmeta and float(cached_vmeta.get("duration") or 0) > 0 and int(cached_vmeta.get("width") or 0) > 0 and "audio_channels" in cached_vmeta:
+            vmeta = cached_vmeta
         else:
             vmeta, _ = extract_video_metadata(orig_path)
-            duration_sec = float(vmeta.get("duration") or 0)
+        duration_sec = float(vmeta.get("duration") or 0)
+        src_w = int(vmeta.get("width") or 0)
+        src_h = int(vmeta.get("height") or 0)
+        src_audio_ch = int(vmeta.get("audio_channels") or 0)
     except Exception:
         duration_sec = 0.0
+
+    profile = _resolve_effective_encode_profile(norm_res, src_w, src_h, src_audio_ch, db)
+    max_long = profile["max_long"]
+    max_short = profile["max_short"]
+    scale_filter = (
+        f"scale='min(iw,if(gte(iw,ih),{max_long},{max_short}))':"
+        f"'min(ih,if(gte(iw,ih),{max_short},{max_long}))':"
+        f"force_original_aspect_ratio=decrease:force_divisible_by=2"
+    )
+    deint_filter, eff_deint = _resolve_deinterlace_filter(orig_path, lib_id, rel_path, db, explicit_mode=deinterlace_mode)
+    vf_chain = f"{deint_filter},{scale_filter}" if deint_filter else scale_filter
 
     started_at = time.time()
     temp_output = output_file.with_suffix(".tmp.mp4")
@@ -1899,7 +1994,7 @@ def transcode_video_worker(
             "-pix_fmt", "yuv420p",
             "-c:a", "aac",
             "-b:a", profile["ab"],
-            "-ac", "2",
+            "-ac", profile["ac"],
             "-movflags", "+faststart",
             "-progress", "pipe:1",
             "-nostats",
