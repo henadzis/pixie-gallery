@@ -5312,12 +5312,36 @@ def _collect_videos_needing_cache(
 
                     if not member_entries:
                         continue
-                    # Skip group if a web-ready native sibling already exists (unless force_rebuild)
-                    if has_ready_native and not force_rebuild:
-                        continue
+
+                    if norm_scope == "unsupported":
+                        # In "unsupported" mode, any group that already has a browser-playable native
+                        # sibling (MP4/MOV/WebM/M4V/QT) is ALWAYS skipped — even when force_rebuild=True.
+                        if has_ready_native:
+                            continue
+                        if not any(e["file_path"].suffix.lower() in SUPPORTED_TRANSCODE_VIDEO_EXTS for e in member_entries):
+                            continue
+                    elif norm_scope == "unsupported_and_highres":
+                        # If a native sibling within target resolution already exists, always skip.
+                        if has_ready_native:
+                            continue
+                    else:
+                        # scope == "all": skip ready native group only when force_rebuild is off
+                        if has_ready_native and not force_rebuild:
+                            continue
+
                     # Skip group if any sibling already has a cached version (unless force_rebuild)
                     if has_any_cached and not force_rebuild:
                         continue
+
+                    # Ensure metadata (width/height/duration/interlace) is populated for members
+                    # before picking the highest-quality primary source
+                    for entry in member_entries:
+                        if entry["width"] == 0 and entry["height"] == 0:
+                            emeta, _ = extract_video_metadata(entry["file_path"])
+                            entry["width"] = int(emeta.get("width") or 0)
+                            entry["height"] = int(emeta.get("height") or 0)
+                            entry["duration"] = float(emeta.get("duration") or entry["duration"])
+                            entry["video_info"]["is_interlaced"] = bool(emeta.get("is_interlaced", False))
 
                     prim_rel = _pick_group_primary_source(member_entries, grp.get("primary_source_path"))
                     chosen = next((e for e in member_entries if e["path"] == prim_rel), member_entries[0])
