@@ -2,6 +2,7 @@ import os
 import re
 import json
 import time
+import uuid
 import hashlib
 import zipfile
 import tempfile
@@ -14,7 +15,7 @@ from io import BytesIO
 from pathlib import Path
 from urllib.parse import quote, unquote
 from typing import Optional, List
-from collections import OrderedDict
+from collections import OrderedDict, deque
 
 import jwt
 from fastapi import FastAPI, HTTPException, Request, Depends, Cookie, Response, BackgroundTasks
@@ -168,19 +169,30 @@ SUPPORTED_VIDEO_EXTS = SUPPORTED_NATIVE_VIDEO_EXTS | SUPPORTED_TRANSCODE_VIDEO_E
 SUPPORTED_MEDIA_EXTS = SUPPORTED_IMAGE_EXTS | SUPPORTED_VIDEO_EXTS
 
 SUPPORTED_VIDEO_CACHE_RESOLUTIONS = ("1080p", "720p", "480p")
+SUPPORTED_VIDEO_DEINTERLACE_MODES = ("off", "auto", "dvd_always", "always")
+SUPPORTED_VIDEO_ENCODE_PRESETS = ("veryfast", "fast", "medium", "slow")
 VIDEO_CACHE_PROFILES = {
-    "1080p": {"max_long": 1920, "max_short": 1080, "crf": "23", "maxrate": "8M",   "bufsize": "16M",  "ab": "128k"},
-    "720p":  {"max_long": 1280, "max_short": 720,  "crf": "24", "maxrate": "4M",   "bufsize": "8M",   "ab": "128k"},
-    "480p":  {"max_long": 854,  "max_short": 480,  "crf": "25", "maxrate": "1.8M", "bufsize": "3.6M", "ab": "96k"},
+    "1080p": {"max_long": 1920, "max_short": 1080, "crf": "23", "maxrate": "8M",   "bufsize": "16M",  "ab": "128k", "default_crf": 23, "default_maxrate": 8.0},
+    "720p":  {"max_long": 1280, "max_short": 720,  "crf": "24", "maxrate": "4M",   "bufsize": "8M",   "ab": "128k", "default_crf": 24, "default_maxrate": 4.0},
+    "480p":  {"max_long": 854,  "max_short": 480,  "crf": "25", "maxrate": "1.8M", "bufsize": "3.6M", "ab": "96k",  "default_crf": 25, "default_maxrate": 1.8},
 }
 
 FOLDER_COVER_STEMS = {"cover", "poster", "folder", "thumb", "artwork", "front", "default"}
 DISC_INTERNAL_DIRS = {"video_ts", "audio_ts", "bdmv", "certificate", "adv_obj", "clipinf", "playlist", "stream", "auxdata", "meta", "bdjo", "jar", "backup"}
 
-video_transcode_status = {}  # {transcode_id: {"status": "processing"|"ready"|"error", "progress": int, "resolution": str, "error": str}}
+video_transcode_status = {}  # {transcode_id: {"transcode_id", "status": "queued"|"processing"|"ready"|"error"|"canceled", "progress": int, "eta_seconds": int|None, ...}}
 video_transcode_lock = threading.Lock()
 video_meta_lock = threading.Lock()
 _video_meta_cache: Optional[dict] = None
+
+_ffmpeg_exec_lock = threading.Lock()
+_active_procs_lock = threading.Lock()
+_active_transcode_procs: dict[str, dict] = {}
+_batch_current_tid: Optional[str] = None
+
+_manual_queue_cond = threading.Condition()
+_manual_transcode_queue: deque = deque()
+_manual_worker_started = False
 
 pregen_status = {
     "running": False,
@@ -197,11 +209,23 @@ video_pregen_status = {
     "cancel_requested": False,
     "total": 0,
     "processed": 0,
+    "succeeded": 0,
+    "failed": 0,
+    "failed_files": [],
+    "limit_reached": False,
+    "limit_message": "",
     "current_file": "",
+    "current_file_progress": 0,
+    "current_file_eta_seconds": None,
+    "overall_progress": 0.0,
+    "started_at": None,
+    "elapsed_seconds": 0,
+    "eta_seconds": None,
     "error": "",
     "target_lib": "all",
     "resolution": "1080p",
-    "scope": "unsupported"
+    "scope": "unsupported",
+    "force_rebuild": False
 }
 video_pregen_lock = threading.Lock()
 
@@ -250,6 +274,14 @@ def default_settings_dict() -> dict:
         "hidden_folders": "",
         "show_hidden_albums": False,
         "video_cache_max_gb": DEFAULT_VIDEO_CACHE_MAX_GB,
+        "video_deinterlace": "auto",
+        "video_encode_preset": "fast",
+        "video_crf_1080p": 23,
+        "video_crf_720p": 24,
+        "video_crf_480p": 25,
+        "video_maxrate_1080p": 8.0,
+        "video_maxrate_720p": 4.0,
+        "video_maxrate_480p": 1.8,
         "thumb_quality_400": 80,
         "thumb_quality_1200": 85,
         "lite_mode": False,
@@ -271,7 +303,9 @@ def load_db() -> dict:
                     "allowed_libraries": ["*"]
                 }
             },
-            "favorites": {}
+            "favorites": {},
+            "video_deinterlace_overrides": {},
+            "video_groups": []
         }
         save_db(default_db)
         return default_db
@@ -285,6 +319,10 @@ def load_db() -> dict:
             s["libraries"] = default_libraries_list()
         db.setdefault("users", {})
         db.setdefault("favorites", {})
+        if not isinstance(db.get("video_deinterlace_overrides"), dict):
+            db["video_deinterlace_overrides"] = {}
+        if not isinstance(db.get("video_groups"), list):
+            db["video_groups"] = []
         for uname, uobj in db["users"].items():
             uobj.setdefault("allowed_libraries", ["*"])
         has_any_admin = any(uobj.get("role") == "admin" for uobj in db["users"].values())
@@ -302,7 +340,9 @@ def load_db() -> dict:
         return {
             "settings": default_settings_dict(),
             "users": {},
-            "favorites": {}
+            "favorites": {},
+            "video_deinterlace_overrides": {},
+            "video_groups": []
         }
 
 
@@ -947,6 +987,17 @@ def user_can_access_image(user: dict, img_rel_path: str, lib_id: str = "default"
         enc = "/".join(p_parts[:-3]) or ROOT_ALBUM_KEY
         if user_can_access_album(user, enc, lib_id):
             return True
+    # Also allow if this video belongs to a manual video group hosted in an accessible album
+    try:
+        db = load_db()
+        clean_img = img_rel_path.strip("/")
+        for g in db.get("video_groups", []):
+            if g.get("lib_id", "default") == lib_id and clean_img in (g.get("items") or []):
+                host_alb = (g.get("host_album_path") or ROOT_ALBUM_KEY).strip("/") or ROOT_ALBUM_KEY
+                if user_can_access_album(user, host_alb, lib_id):
+                    return True
+    except Exception:
+        pass
     return False
 
 
@@ -971,7 +1022,7 @@ def _list_iso_main_streams(iso_path: Path) -> list[tuple[str, int]]:
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
-            timeout=15
+            timeout=60
         )
         if proc.returncode != 0:
             return []
@@ -1237,6 +1288,9 @@ def extract_video_metadata(video_path: Path) -> tuple[dict, bool]:
         "audio_codec": "",
         "container": container_label,
         "size_str": format_file_size(size),
+        "size_bytes": size,
+        "field_order": "",
+        "is_interlaced": False,
         "sort_date": ""
     }
 
@@ -1245,7 +1299,8 @@ def extract_video_metadata(video_path: Path) -> tuple[dict, bool]:
         if ext_low == ".iso" and shutil.which("7z"):
             iso_streams = _list_iso_main_streams(video_path)
             if iso_streams:
-                first_internal = iso_streams[0][0]
+                first_internal, first_bytes = iso_streams[0]
+                total_iso_bytes = sum(x[1] for x in iso_streams)
                 try:
                     p7z = subprocess.Popen(
                         ["7z", "e", "-so", str(video_path), first_internal],
@@ -1255,19 +1310,37 @@ def extract_video_metadata(video_path: Path) -> tuple[dict, bool]:
                     cmd = [
                         "ffprobe",
                         "-v", "error",
-                        "-show_entries", "format=duration,tags:stream=width,height,codec_name,codec_type,duration",
+                        "-show_entries", "format=duration,tags:stream=width,height,codec_name,codec_type,duration,field_order",
                         "-of", "json",
                         "pipe:0"
                     ]
-                    proc = subprocess.run(cmd, stdin=p7z.stdout, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=15)
+                    proc = subprocess.run(cmd, stdin=p7z.stdout, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=20)
+                    try:
+                        if p7z.stdout:
+                            p7z.stdout.close()
+                    except Exception:
+                        pass
                     try:
                         p7z.kill()
+                        p7z.wait(timeout=2)
                     except Exception:
                         pass
                     if proc.returncode == 0:
                         parsed = json.loads(proc.stdout)
+                        fmt = parsed.get("format", {})
+                        try:
+                            first_dur = float(fmt.get("duration", 0) or 0)
+                        except Exception:
+                            first_dur = 0.0
                         for st in parsed.get("streams", []):
                             ctype = st.get("codec_type")
+                            if first_dur <= 0:
+                                try:
+                                    sdur = float(st.get("duration", 0) or 0)
+                                    if sdur > first_dur:
+                                        first_dur = sdur
+                                except Exception:
+                                    pass
                             if ctype == "video" and not meta["video_codec"]:
                                 meta["video_codec"] = (st.get("codec_name") or "").upper()
                                 w = st.get("width")
@@ -1276,8 +1349,17 @@ def extract_video_metadata(video_path: Path) -> tuple[dict, bool]:
                                     meta["width"] = int(w)
                                     meta["height"] = int(h)
                                     meta["resolution"] = f"{w}×{h}"
+                                fo = (st.get("field_order") or "").strip().lower()
+                                if fo:
+                                    meta["field_order"] = fo
+                                    meta["is_interlaced"] = fo in ("tt", "bb", "tb", "bt")
                             elif ctype == "audio" and not meta["audio_codec"]:
                                 meta["audio_codec"] = (st.get("codec_name") or "").upper()
+                        if first_dur > 0:
+                            if first_bytes > 0 and total_iso_bytes > first_bytes:
+                                total_dur = first_dur * (total_iso_bytes / first_bytes)
+                            else:
+                                total_dur = first_dur
                 except Exception:
                     pass
         else:
@@ -1286,11 +1368,11 @@ def extract_video_metadata(video_path: Path) -> tuple[dict, bool]:
                 cmd = [
                     "ffprobe",
                     "-v", "error",
-                    "-show_entries", "format=duration,size,tags:stream=width,height,codec_name,codec_type,duration",
+                    "-show_entries", "format=duration,size,tags:stream=width,height,codec_name,codec_type,duration,field_order",
                     "-of", "json",
                     str(pt)
                 ]
-                proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=12)
+                proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=15)
                 if proc.returncode == 0:
                     parsed = json.loads(proc.stdout)
                     fmt = parsed.get("format", {})
@@ -1325,6 +1407,10 @@ def extract_video_metadata(video_path: Path) -> tuple[dict, bool]:
                                     meta["width"] = int(w)
                                     meta["height"] = int(h)
                                     meta["resolution"] = f"{w}×{h}"
+                                fo = (st.get("field_order") or "").strip().lower()
+                                if fo:
+                                    meta["field_order"] = fo
+                                    meta["is_interlaced"] = fo in ("tt", "bb", "tb", "bt")
                             elif ctype == "audio" and not meta["audio_codec"]:
                                 meta["audio_codec"] = (st.get("codec_name") or "").upper()
 
@@ -1478,6 +1564,108 @@ def _find_existing_transcoded_video(orig_path: Path, stat_mtime: float) -> tuple
     return None, None
 
 
+def _normalize_deinterlace_mode(mode: Optional[str]) -> str:
+    m = (mode or "auto").strip().lower()
+    return m if m in SUPPORTED_VIDEO_DEINTERLACE_MODES else "auto"
+
+
+def _normalize_encode_preset(preset: Optional[str]) -> str:
+    p = (preset or "fast").strip().lower()
+    return p if p in SUPPORTED_VIDEO_ENCODE_PRESETS else "fast"
+
+
+def _get_video_encode_profile(resolution: str, db: Optional[dict] = None) -> dict:
+    norm_res = _normalize_video_cache_resolution(resolution)
+    base = VIDEO_CACHE_PROFILES[norm_res]
+    settings = (db or load_db()).get("settings", {})
+    preset = _normalize_encode_preset(settings.get("video_encode_preset", "fast"))
+    try:
+        crf_val = int(settings.get(f"video_crf_{norm_res}", base["default_crf"]))
+    except (TypeError, ValueError):
+        crf_val = base["default_crf"]
+    crf_val = max(18, min(32, crf_val))
+    try:
+        maxrate_mbps = float(settings.get(f"video_maxrate_{norm_res}", base["default_maxrate"]))
+    except (TypeError, ValueError):
+        maxrate_mbps = base["default_maxrate"]
+    min_mr, max_mr = (0.3, 8.0) if norm_res == "480p" else ((0.5, 15.0) if norm_res == "720p" else (1.0, 25.0))
+    maxrate_mbps = round(max(min_mr, min(max_mr, maxrate_mbps)), 2)
+    bufsize_mbps = round(maxrate_mbps * 2.0, 2)
+    return {
+        "max_long": base["max_long"],
+        "max_short": base["max_short"],
+        "crf": str(crf_val),
+        "maxrate": f"{maxrate_mbps:g}M",
+        "bufsize": f"{bufsize_mbps:g}M",
+        "preset": preset,
+        "ab": base["ab"],
+    }
+
+
+def _video_override_key(lib_id: str, rel_path: str) -> str:
+    return f"{(lib_id or 'default').strip()}::{(rel_path or '').strip('/')}"
+
+
+def _get_video_deinterlace_override(lib_id: str, rel_path: str, db: Optional[dict] = None) -> Optional[str]:
+    if not rel_path:
+        return None
+    overrides = (db or load_db()).get("video_deinterlace_overrides", {})
+    if not isinstance(overrides, dict):
+        return None
+    val = overrides.get(_video_override_key(lib_id, rel_path))
+    if val in ("on", "off"):
+        return val
+    return None
+
+
+def _is_dvd_like_source(orig_path: Path) -> bool:
+    ext_low = orig_path.suffix.lower()
+    if ext_low in (".vob", ".iso"):
+        return True
+    if orig_path.parent.name.lower() == "video_ts":
+        return True
+    return False
+
+
+def _resolve_deinterlace_filter(
+    orig_path: Path,
+    lib_id: str = "default",
+    rel_path: str = "",
+    db: Optional[dict] = None,
+    explicit_mode: Optional[str] = None
+) -> tuple[Optional[str], str]:
+    """
+    Resolve FFmpeg bwdif (mode=0, 1 frame per frame) filter string and effective mode label.
+    Returns (filter_str_or_None, effective_mode: "on"|"auto"|"off").
+    """
+    cur_db = db or load_db()
+    exp = (explicit_mode or "").strip().lower()
+    if exp == "on":
+        return "bwdif=mode=0:parity=-1:deint=0", "on"
+    if exp == "off":
+        return None, "off"
+    if exp == "auto":
+        return "bwdif=mode=0:parity=-1:deint=1", "auto"
+
+    override = _get_video_deinterlace_override(lib_id, rel_path, cur_db)
+    if override == "on":
+        return "bwdif=mode=0:parity=-1:deint=0", "on"
+    if override == "off":
+        return None, "off"
+
+    global_mode = _normalize_deinterlace_mode(cur_db.get("settings", {}).get("video_deinterlace", "auto"))
+    if global_mode == "off":
+        return None, "off"
+    if global_mode == "always":
+        return "bwdif=mode=0:parity=-1:deint=0", "on"
+    if global_mode == "dvd_always":
+        if _is_dvd_like_source(orig_path):
+            return "bwdif=mode=0:parity=-1:deint=0", "on"
+        return "bwdif=mode=0:parity=-1:deint=1", "auto"
+    # default "auto"
+    return "bwdif=mode=0:parity=-1:deint=1", "auto"
+
+
 def _find_active_video_transcode(orig_path: Path, stat_mtime: float) -> tuple[Optional[str], Optional[str], Optional[dict]]:
     base_hash = _get_video_base_hash(orig_path, stat_mtime)
     legacy_hash = _get_legacy_video_hash(orig_path, stat_mtime)
@@ -1486,6 +1674,10 @@ def _find_active_video_transcode(orig_path: Path, stat_mtime: float) -> tuple[Op
         for tid, res in candidate_ids:
             st = video_transcode_status.get(tid)
             if st and st.get("status") == "processing":
+                return tid, st.get("resolution") or res, st.copy()
+        for tid, res in candidate_ids:
+            st = video_transcode_status.get(tid)
+            if st and st.get("status") == "queued":
                 return tid, st.get("resolution") or res, st.copy()
         for tid, res in candidate_ids:
             st = video_transcode_status.get(tid)
@@ -1518,20 +1710,157 @@ def _remove_video_cached_files(orig_path: Path, stat_mtime: float, keep_file: Op
         if keep_file is None or tid != keep_file.stem:
             with video_transcode_lock:
                 st = video_transcode_status.get(tid)
-                if not st or st.get("status") != "processing":
+                if not st or st.get("status") not in ("processing", "queued"):
                     video_transcode_status.pop(tid, None)
     return deleted_count, freed_bytes
 
 
-def transcode_video_worker(orig_path: Path, output_file: Path, transcode_id: str, resolution: str = "1080p"):
+def _terminate_transcode_process(transcode_id: str) -> bool:
+    """Signal cancellation and terminate active ffmpeg/p7z subprocesses for transcode_id."""
+    if not transcode_id:
+        return False
+    ffmpeg_proc = None
+    p7z_proc = None
+    with _active_procs_lock:
+        entry = _active_transcode_procs.get(transcode_id)
+        if entry is not None:
+            entry["cancel"] = True
+            ffmpeg_proc = entry.get("ffmpeg")
+            p7z_proc = entry.get("p7z")
+    killed = False
+    for p in (ffmpeg_proc, p7z_proc):
+        if p is not None and p.poll() is None:
+            try:
+                p.terminate()
+                killed = True
+            except Exception:
+                pass
+    for p in (ffmpeg_proc, p7z_proc):
+        if p is not None and p.poll() is None:
+            try:
+                p.wait(timeout=2)
+            except Exception:
+                try:
+                    p.kill()
+                except Exception:
+                    pass
+    return killed
+
+
+def _cancel_transcode_by_id(transcode_id: str) -> bool:
+    """Cancel a queued or running manual transcode task."""
+    found = False
+    with _manual_queue_cond:
+        new_q = deque()
+        while _manual_transcode_queue:
+            item = _manual_transcode_queue.popleft()
+            if item.get("transcode_id") == transcode_id:
+                found = True
+            else:
+                new_q.append(item)
+        _manual_transcode_queue.extend(new_q)
+
+    killed = _terminate_transcode_process(transcode_id)
+    with video_transcode_lock:
+        st = video_transcode_status.get(transcode_id)
+        if st and st.get("status") in ("queued", "processing"):
+            st["status"] = "canceled"
+            st["eta_seconds"] = None
+            found = True
+    tmp_fp = VIDEO_CACHE_DIR / f"{transcode_id}.tmp.mp4"
+    try:
+        if tmp_fp.exists():
+            tmp_fp.unlink()
+    except Exception:
+        pass
+    return found or killed
+
+
+def _get_active_transcodes_snapshot() -> list[dict]:
+    """Return list of currently processing and queued manual transcode jobs for Settings UI."""
+    now = time.time()
+    items = []
+    with video_transcode_lock:
+        for tid, st in video_transcode_status.items():
+            status_val = st.get("status")
+            if status_val not in ("processing", "queued"):
+                continue
+            if st.get("is_batch"):
+                continue
+            rec = st.copy()
+            rec["transcode_id"] = tid
+            if status_val == "processing" and rec.get("started_at"):
+                rec["elapsed_seconds"] = max(0, int(round(now - rec["started_at"])))
+            items.append(rec)
+    items.sort(key=lambda x: (0 if x.get("status") == "processing" else 1, x.get("created_at") or 0))
+    return items
+
+
+def _parse_ffmpeg_out_time_sec(key: str, val: str) -> Optional[float]:
+    v = val.strip()
+    if not v or v.upper() == "N/A":
+        return None
+    if key in ("out_time_us", "out_time_ms"):
+        try:
+            us = int(v)
+            return max(0.0, us / 1_000_000.0)
+        except ValueError:
+            return None
+    if key == "out_time":
+        parts = v.split(":")
+        if len(parts) == 3:
+            try:
+                return max(0.0, int(parts[0]) * 3600.0 + int(parts[1]) * 60.0 + float(parts[2]))
+            except ValueError:
+                return None
+    return None
+
+
+def transcode_video_worker(
+    orig_path: Path,
+    output_file: Path,
+    transcode_id: str,
+    resolution: str = "1080p",
+    lib_id: str = "default",
+    rel_path: str = "",
+    deinterlace_mode: Optional[str] = None,
+    display_name: str = "",
+    enforce_lru: bool = True,
+    is_batch: bool = False,
+    progress_cb=None
+) -> tuple[bool, str]:
     norm_res = _normalize_video_cache_resolution(resolution)
-    profile = VIDEO_CACHE_PROFILES[norm_res]
+    db = load_db()
+    profile = _get_video_encode_profile(norm_res, db)
     max_long = profile["max_long"]
     max_short = profile["max_short"]
     scale_filter = f"scale='if(gte(iw,ih),min({max_long},iw),min({max_short},iw))':-2"
+    deint_filter, eff_deint = _resolve_deinterlace_filter(orig_path, lib_id, rel_path, db, explicit_mode=deinterlace_mode)
+    vf_chain = f"{deint_filter},{scale_filter}" if deint_filter else scale_filter
+    label = display_name or _get_item_display_name(orig_path, orig_path.parent)
+
+    # Determine duration for live progress & ETA
+    duration_sec = 0.0
+    try:
+        cached_vmeta, _, _ = _peek_video_meta_cached(orig_path)
+        if cached_vmeta and float(cached_vmeta.get("duration") or 0) > 0:
+            duration_sec = float(cached_vmeta.get("duration") or 0)
+        else:
+            vmeta, _ = extract_video_metadata(orig_path)
+            duration_sec = float(vmeta.get("duration") or 0)
+    except Exception:
+        duration_sec = 0.0
+
+    started_at = time.time()
+    temp_output = output_file.with_suffix(".tmp.mp4")
+
+    with _active_procs_lock:
+        existing_proc_entry = _active_transcode_procs.get(transcode_id)
+        if existing_proc_entry and existing_proc_entry.get("cancel"):
+            return False, "Canceled"
+        _active_transcode_procs[transcode_id] = {"ffmpeg": None, "p7z": None, "cancel": False}
 
     try:
-        temp_output = output_file.with_suffix(".tmp.mp4")
         if temp_output.exists():
             try:
                 temp_output.unlink()
@@ -1539,16 +1868,31 @@ def transcode_video_worker(orig_path: Path, output_file: Path, transcode_id: str
                 pass
 
         with video_transcode_lock:
+            prev_st = video_transcode_status.get(transcode_id, {})
+            if prev_st.get("status") == "canceled":
+                return False, "Canceled"
             video_transcode_status[transcode_id] = {
+                "transcode_id": transcode_id,
                 "status": "processing",
-                "progress": 10,
-                "resolution": norm_res
+                "progress": 0,
+                "eta_seconds": None,
+                "elapsed_seconds": 0,
+                "speed": 0.0,
+                "resolution": norm_res,
+                "deinterlace": eff_deint,
+                "display_name": label,
+                "video_path": rel_path,
+                "lib_id": lib_id,
+                "is_batch": is_batch,
+                "started_at": started_at,
+                "created_at": prev_st.get("created_at") or started_at,
+                "error": ""
             }
 
         encode_args = [
-            "-vf", scale_filter,
+            "-vf", vf_chain,
             "-c:v", "libx264",
-            "-preset", "fast",
+            "-preset", profile["preset"],
             "-crf", profile["crf"],
             "-maxrate", profile["maxrate"],
             "-bufsize", profile["bufsize"],
@@ -1557,10 +1901,15 @@ def transcode_video_worker(orig_path: Path, output_file: Path, transcode_id: str
             "-b:a", profile["ab"],
             "-ac", "2",
             "-movflags", "+faststart",
+            "-progress", "pipe:1",
+            "-nostats",
             str(temp_output)
         ]
 
         ext_low = orig_path.suffix.lower()
+        disc_input_flags = ["-fflags", "+genpts+discardcorrupt", "-analyzeduration", "100M", "-probesize", "100M"] if ext_low in (".vob", ".iso", ".m2ts", ".mts") else []
+
+        p7z = None
         if ext_low == ".iso":
             iso_streams = _list_iso_main_streams(orig_path)
             if iso_streams and shutil.which("7z"):
@@ -1570,63 +1919,386 @@ def transcode_video_worker(orig_path: Path, output_file: Path, transcode_id: str
                     stdout=subprocess.PIPE,
                     stderr=subprocess.DEVNULL
                 )
-                cmd = ["ffmpeg", "-y", "-i", "pipe:0"] + encode_args
-                proc = subprocess.run(cmd, stdin=p7z.stdout, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                cmd = ["ffmpeg", "-y"] + disc_input_flags + ["-i", "pipe:0"] + encode_args
+                ffmpeg_proc = subprocess.Popen(
+                    cmd,
+                    stdin=p7z.stdout,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                    bufsize=1
+                )
                 try:
-                    p7z.wait(timeout=5)
+                    if p7z.stdout:
+                        p7z.stdout.close()
                 except Exception:
-                    try:
-                        p7z.kill()
-                    except Exception:
-                        pass
+                    pass
             else:
-                cmd = ["ffmpeg", "-y", "-i", str(orig_path)] + encode_args
-                proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                cmd = ["ffmpeg", "-y"] + disc_input_flags + ["-i", str(orig_path)] + encode_args
+                ffmpeg_proc = subprocess.Popen(
+                    cmd,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                    bufsize=1
+                )
         else:
             parts = resolve_video_playback_parts(orig_path)
             if len(parts) > 1:
                 input_arg = "concat:" + "|".join(str(p) for p in parts)
             else:
                 input_arg = str(orig_path)
+            cmd = ["ffmpeg", "-y"] + disc_input_flags + ["-i", input_arg] + encode_args
+            ffmpeg_proc = subprocess.Popen(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                bufsize=1
+            )
 
-            cmd = ["ffmpeg", "-y", "-i", input_arg] + encode_args
-            proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        with _active_procs_lock:
+            entry = _active_transcode_procs.get(transcode_id)
+            if entry is not None:
+                entry["ffmpeg"] = ffmpeg_proc
+                entry["p7z"] = p7z
+                if entry.get("cancel"):
+                    try:
+                        ffmpeg_proc.terminate()
+                    except Exception:
+                        pass
+                    if p7z is not None:
+                        try:
+                            p7z.terminate()
+                        except Exception:
+                            pass
 
-        if proc.returncode == 0 and temp_output.exists() and temp_output.stat().st_size > 0:
+        stderr_tail: deque = deque(maxlen=50)
+
+        def _drain_stderr(pipe):
+            try:
+                for line in pipe:
+                    stderr_tail.append(line.rstrip())
+            except Exception:
+                pass
+
+        stderr_thread = threading.Thread(target=_drain_stderr, args=(ffmpeg_proc.stderr,), daemon=True)
+        stderr_thread.start()
+
+        out_time_sec = 0.0
+        cur_speed = 0.0
+        last_update = 0.0
+
+        if ffmpeg_proc.stdout:
+            for raw_line in ffmpeg_proc.stdout:
+                line = raw_line.strip()
+                if "=" not in line:
+                    continue
+                k, v = line.split("=", 1)
+                k = k.strip()
+                v = v.strip()
+                if k in ("out_time_us", "out_time_ms", "out_time"):
+                    parsed_t = _parse_ffmpeg_out_time_sec(k, v)
+                    if parsed_t is not None:
+                        out_time_sec = parsed_t
+                elif k == "speed":
+                    if v.endswith("x"):
+                        try:
+                            cur_speed = float(v[:-1].strip())
+                        except ValueError:
+                            pass
+                elif k == "progress":
+                    now = time.time()
+                    if v == "end" or (now - last_update) >= 0.5:
+                        last_update = now
+                        elapsed = max(0.1, now - started_at)
+                        file_pct = 0
+                        file_eta = None
+                        if duration_sec > 0 and out_time_sec > 0:
+                            file_pct = min(99, max(1, int(round((out_time_sec / duration_sec) * 100))))
+                            eff_speed = out_time_sec / elapsed if elapsed >= 1.5 else (cur_speed if cur_speed > 0 else 0.0)
+                            if eff_speed > 0.01 and out_time_sec < duration_sec:
+                                file_eta = max(0, int(round((duration_sec - out_time_sec) / eff_speed)))
+                            elif out_time_sec >= duration_sec:
+                                file_eta = 0
+                        with video_transcode_lock:
+                            st = video_transcode_status.get(transcode_id)
+                            if st and st.get("status") == "processing":
+                                st["progress"] = file_pct
+                                st["eta_seconds"] = file_eta
+                                st["elapsed_seconds"] = int(round(elapsed))
+                                st["speed"] = round(cur_speed, 2)
+                        if progress_cb is not None:
+                            try:
+                                progress_cb(file_pct, out_time_sec, file_eta, cur_speed)
+                            except Exception:
+                                pass
+
+        returncode = ffmpeg_proc.wait()
+        stderr_thread.join(timeout=2)
+        if p7z is not None:
+            try:
+                p7z.wait(timeout=5)
+            except Exception:
+                try:
+                    p7z.kill()
+                except Exception:
+                    pass
+
+        was_canceled = False
+        with _active_procs_lock:
+            entry = _active_transcode_procs.get(transcode_id)
+            if entry and entry.get("cancel"):
+                was_canceled = True
+
+        if was_canceled:
+            try:
+                temp_output.unlink(missing_ok=True)
+            except Exception:
+                pass
+            with video_transcode_lock:
+                st = video_transcode_status.get(transcode_id)
+                if st:
+                    st["status"] = "canceled"
+                    st["eta_seconds"] = None
+            return False, "Canceled"
+
+        if returncode == 0 and temp_output.exists() and temp_output.stat().st_size > 0:
             temp_output.replace(output_file)
             try:
                 _remove_video_cached_files(orig_path, orig_path.stat().st_mtime, keep_file=output_file)
             except Exception:
                 pass
             with video_transcode_lock:
+                prev_st = video_transcode_status.get(transcode_id, {})
                 video_transcode_status[transcode_id] = {
+                    **prev_st,
+                    "transcode_id": transcode_id,
                     "status": "ready",
                     "progress": 100,
-                    "resolution": norm_res
+                    "eta_seconds": 0,
+                    "resolution": norm_res,
+                    "deinterlace": eff_deint,
+                    "error": ""
                 }
-            try:
-                cleanup_cache_task(include_orphans=False)
-            except Exception:
-                pass
+            if enforce_lru:
+                try:
+                    cleanup_cache_task(include_orphans=False)
+                except Exception:
+                    pass
+            return True, ""
         else:
             try:
                 temp_output.unlink(missing_ok=True)
             except Exception:
                 pass
+            err_text = "\n".join(list(stderr_tail)[-8:]).strip()
+            err_msg = err_text[-400:] if err_text else f"FFmpeg exited with code {returncode}"
             with video_transcode_lock:
-                err_msg = proc.stderr[-300:] if proc.stderr else "FFmpeg transcode failed"
+                prev_st = video_transcode_status.get(transcode_id, {})
                 video_transcode_status[transcode_id] = {
+                    **prev_st,
+                    "transcode_id": transcode_id,
                     "status": "error",
+                    "eta_seconds": None,
                     "resolution": norm_res,
                     "error": err_msg
                 }
+            return False, err_msg
     except Exception as e:
+        try:
+            temp_output.unlink(missing_ok=True)
+        except Exception:
+            pass
+        err_msg = str(e)
         with video_transcode_lock:
+            prev_st = video_transcode_status.get(transcode_id, {})
             video_transcode_status[transcode_id] = {
+                **prev_st,
+                "transcode_id": transcode_id,
                 "status": "error",
+                "eta_seconds": None,
                 "resolution": norm_res,
-                "error": str(e)
+                "error": err_msg
             }
+        return False, err_msg
+    finally:
+        with _active_procs_lock:
+            _active_transcode_procs.pop(transcode_id, None)
+
+
+def _manual_transcode_worker_loop():
+    while True:
+        with _manual_queue_cond:
+            while not _manual_transcode_queue:
+                _manual_queue_cond.wait()
+            job = _manual_transcode_queue.popleft()
+
+        tid = job["transcode_id"]
+        with video_transcode_lock:
+            st = video_transcode_status.get(tid)
+            if st and st.get("status") == "canceled":
+                continue
+
+        with _ffmpeg_exec_lock:
+            with video_transcode_lock:
+                st = video_transcode_status.get(tid)
+                if st and st.get("status") == "canceled":
+                    continue
+            transcode_video_worker(
+                orig_path=job["orig_path"],
+                output_file=job["output_file"],
+                transcode_id=tid,
+                resolution=job["resolution"],
+                lib_id=job["lib_id"],
+                rel_path=job["rel_path"],
+                deinterlace_mode=job.get("deinterlace_mode"),
+                display_name=job.get("display_name", ""),
+                enforce_lru=True,
+                is_batch=False
+            )
+            gc.collect()
+
+
+def _enqueue_manual_transcode(job: dict):
+    global _manual_worker_started
+    with _manual_queue_cond:
+        if not _manual_worker_started:
+            t = threading.Thread(target=_manual_transcode_worker_loop, daemon=True)
+            t.start()
+            _manual_worker_started = True
+        _manual_transcode_queue.append(job)
+        _manual_queue_cond.notify()
+
+
+def _resolve_library_video_groups(db: dict, lib_id: str, lib_root: Path) -> tuple[list[dict], dict[str, dict]]:
+    """
+    Return (valid_groups, member_rel_to_group) for a library.
+    A group is valid if at least 2 of its member video paths exist on disk inside lib_root.
+    """
+    raw_groups = db.get("video_groups", [])
+    if not isinstance(raw_groups, list):
+        return [], {}
+    valid_groups: list[dict] = []
+    member_map: dict[str, dict] = {}
+    lib_root_abs = Path(os.path.abspath(str(lib_root)))
+
+    for g in raw_groups:
+        if not isinstance(g, dict):
+            continue
+        if (g.get("lib_id") or "default") != lib_id:
+            continue
+        raw_items = g.get("items") or []
+        if not isinstance(raw_items, list):
+            continue
+        existing_items: list[str] = []
+        seen = set()
+        for rel in raw_items:
+            clean_rel = str(rel or "").strip("/")
+            if not clean_rel or clean_rel in seen:
+                continue
+            cand = Path(os.path.abspath(os.path.join(str(lib_root_abs), clean_rel)))
+            if cand != lib_root_abs and lib_root_abs not in cand.parents:
+                continue
+            try:
+                if cand.is_file() and cand.suffix.lower() in SUPPORTED_VIDEO_EXTS:
+                    existing_items.append(clean_rel)
+                    seen.add(clean_rel)
+            except OSError:
+                continue
+        if len(existing_items) < 2:
+            continue
+        host_alb = (g.get("host_album_path") or "").strip("/") or ROOT_ALBUM_KEY
+        prim = (g.get("primary_source_path") or "").strip("/") or None
+        if prim and prim not in existing_items:
+            prim = None
+        norm_g = {
+            "id": str(g.get("id") or f"vg_{uuid.uuid4().hex[:8]}"),
+            "lib_id": lib_id,
+            "host_album_path": host_alb,
+            "title": (g.get("title") or "").strip() or Path(existing_items[0]).stem,
+            "items": existing_items,
+            "primary_source_path": prim
+        }
+        valid_groups.append(norm_g)
+        for rel in existing_items:
+            member_map[rel] = norm_g
+    return valid_groups, member_map
+
+
+def _pick_group_primary_source(version_entries: list[dict], primary_override: Optional[str] = None) -> Optional[str]:
+    """
+    Pick the highest-quality source path in a video group for transcoding:
+    1. Explicit user override if present in group.
+    2. Highest resolution (width * height), preferring progressive over interlaced,
+       modern/BDMV/MKV over DVD VOB/ISO, and larger file size as tie-breaker.
+    """
+    if not version_entries:
+        return None
+    if primary_override:
+        for v in version_entries:
+            if v.get("path") == primary_override:
+                return primary_override
+
+    def _quality_score(v: dict) -> tuple:
+        w = int(v.get("width") or 0)
+        h = int(v.get("height") or 0)
+        area = w * h
+        vinfo = v.get("video_info") or {}
+        is_interlaced = bool(vinfo.get("is_interlaced", False))
+        p_low = (v.get("path") or "").lower()
+        ext = Path(p_low).suffix
+        # Prefer Blu-ray/AVCHD/MKV/MP4 over DVD VOB/ISO when resolution is unknown or tied
+        format_rank = 1 if ext in (".vob", ".iso") else 2
+        if area == 0 and ext in (".m2ts", ".mts"):
+            # Unprobed AVCHD/Blu-ray is typically HD (1080p) vs DVD SD (576p)
+            area = 1920 * 1080
+        elif area == 0 and ext in (".vob", ".iso"):
+            area = 720 * 576
+        size_b = int(v.get("size_bytes") or 0)
+        return (area, 0 if is_interlaced else 1, format_rank, size_b)
+
+    best = max(version_entries, key=_quality_score)
+    return best.get("path")
+
+
+def _short_res_badge(width: int, height: int, ext: str, is_dvd: bool = False, is_bd: bool = False) -> str:
+    long_side = max(width, height)
+    if long_side >= 3200:
+        return "4K"
+    if long_side >= 2200:
+        return "2K"
+    if long_side >= 1600:
+        return "1080p"
+    if long_side >= 1100:
+        return "720p"
+    if long_side >= 600:
+        return "DVD" if is_dvd else ("576p" if height >= 540 else "480p")
+    if is_dvd or ext == ".vob":
+        return "DVD"
+    if is_bd or ext in (".m2ts", ".mts"):
+        return "AVCHD"
+    if ext == ".iso":
+        return "ISO"
+    return ext.lstrip(".").upper() or "VIDEO"
+
+
+def _compute_common_parent_album(album_paths: list[str]) -> str:
+    clean = [p.strip("/") for p in album_paths if p and p.strip("/") and p != ROOT_ALBUM_KEY]
+    if not clean:
+        return ROOT_ALBUM_KEY
+    if len(set(clean)) == 1:
+        return clean[0]
+    split_parts = [p.split("/") for p in clean]
+    common = []
+    for segs in zip(*split_parts):
+        if len(set(segs)) == 1:
+            common.append(segs[0])
+        else:
+            break
+    if common:
+        return "/".join(common)
+    return clean[0]
 
 
 def extract_exif_data_cached(orig_path: Path) -> tuple[dict, bool]:
@@ -1735,6 +2407,14 @@ class SettingsUpdateRequest(BaseModel):
     hidden_folders: str = ""
     show_hidden_albums: bool = False
     video_cache_max_gb: Optional[float] = None
+    video_deinterlace: Optional[str] = None
+    video_encode_preset: Optional[str] = None
+    video_crf_1080p: Optional[int] = None
+    video_crf_720p: Optional[int] = None
+    video_crf_480p: Optional[int] = None
+    video_maxrate_1080p: Optional[float] = None
+    video_maxrate_720p: Optional[float] = None
+    video_maxrate_480p: Optional[float] = None
     thumb_quality_400: Optional[int] = None
     thumb_quality_1200: Optional[int] = None
     lite_mode: Optional[bool] = None
@@ -1837,14 +2517,39 @@ def update_settings(req: SettingsUpdateRequest, user: dict = Depends(get_current
         raise HTTPException(status_code=403, detail="Admin only")
     db = load_db()
     existing_libs = get_libraries_list(db)
-    prev_max_gb = db.get("settings", {}).get("video_cache_max_gb", DEFAULT_VIDEO_CACHE_MAX_GB)
+    prev_s = db.get("settings", {})
+    prev_max_gb = prev_s.get("video_cache_max_gb", DEFAULT_VIDEO_CACHE_MAX_GB)
     video_cache_max_gb = prev_max_gb if req.video_cache_max_gb is None else max(0.0, float(req.video_cache_max_gb))
+    video_deinterlace = _normalize_deinterlace_mode(prev_s.get("video_deinterlace", "auto") if req.video_deinterlace is None else req.video_deinterlace)
+    video_encode_preset = _normalize_encode_preset(prev_s.get("video_encode_preset", "fast") if req.video_encode_preset is None else req.video_encode_preset)
+
+    def _clamp_crf(req_val, key, default_v):
+        raw = prev_s.get(key, default_v) if req_val is None else req_val
+        try:
+            return max(18, min(32, int(raw)))
+        except (TypeError, ValueError):
+            return default_v
+
+    def _clamp_mr(req_val, key, default_v, min_v, max_v):
+        raw = prev_s.get(key, default_v) if req_val is None else req_val
+        try:
+            return round(max(min_v, min(max_v, float(raw))), 2)
+        except (TypeError, ValueError):
+            return default_v
+
+    crf_1080 = _clamp_crf(req.video_crf_1080p, "video_crf_1080p", 23)
+    crf_720 = _clamp_crf(req.video_crf_720p, "video_crf_720p", 24)
+    crf_480 = _clamp_crf(req.video_crf_480p, "video_crf_480p", 25)
+    mr_1080 = _clamp_mr(req.video_maxrate_1080p, "video_maxrate_1080p", 8.0, 1.0, 25.0)
+    mr_720 = _clamp_mr(req.video_maxrate_720p, "video_maxrate_720p", 4.0, 0.5, 15.0)
+    mr_480 = _clamp_mr(req.video_maxrate_480p, "video_maxrate_480p", 1.8, 0.3, 8.0)
+
     prev_q400, prev_q1200 = _get_thumb_qualities(db)
     q400 = prev_q400 if req.thumb_quality_400 is None else max(1, min(100, int(req.thumb_quality_400)))
     q1200 = prev_q1200 if req.thumb_quality_1200 is None else max(1, min(100, int(req.thumb_quality_1200)))
-    prev_lite = bool(db.get("settings", {}).get("lite_mode", False))
+    prev_lite = bool(prev_s.get("lite_mode", False))
     lite_mode = prev_lite if req.lite_mode is None else bool(req.lite_mode)
-    prev_exports_dir = (db.get("settings", {}).get("exports_dir") or "").strip()
+    prev_exports_dir = (prev_s.get("exports_dir") or "").strip()
     exports_dir = prev_exports_dir if req.exports_dir is None else req.exports_dir.strip()
     db["settings"] = {
         "gallery_title": req.gallery_title.strip(),
@@ -1855,6 +2560,14 @@ def update_settings(req: SettingsUpdateRequest, user: dict = Depends(get_current
         "hidden_folders": req.hidden_folders.strip(),
         "show_hidden_albums": req.show_hidden_albums,
         "video_cache_max_gb": video_cache_max_gb,
+        "video_deinterlace": video_deinterlace,
+        "video_encode_preset": video_encode_preset,
+        "video_crf_1080p": crf_1080,
+        "video_crf_720p": crf_720,
+        "video_crf_480p": crf_480,
+        "video_maxrate_1080p": mr_1080,
+        "video_maxrate_720p": mr_720,
+        "video_maxrate_480p": mr_480,
         "thumb_quality_400": q400,
         "thumb_quality_1200": q1200,
         "lite_mode": lite_mode,
@@ -3119,8 +3832,89 @@ def scan_all_albums_recursive(
     except OSError:
         return []
 
+    db = load_db()
+    valid_groups, member_to_group = _resolve_library_video_groups(db, lib_id, lib_root)
+    absorbed_rels = set(member_to_group.keys())
+    hosted_groups_by_album: dict[str, list[dict]] = {}
+    for g in valid_groups:
+        hosted_groups_by_album.setdefault(g["host_album_path"], []).append(g)
+
     albums_flat = []
+    seen_album_paths: set[str] = set()
     q_lib = quote(lib_id)
+
+    def _emit_album_entry(rel_path: str, is_root_dir: bool, is_hidden: bool, standalone_items: list[Path], hosted_groups: list[dict]):
+        if not standalone_items and not hosted_groups:
+            return
+        cover_item: Optional[Path] = None
+        if standalone_items:
+            cover_item = standalone_items[0]
+        elif hosted_groups:
+            # Prefer a version with a companion poster, else first member
+            for rel_m in hosted_groups[0]["items"]:
+                cand = lib_root / rel_m
+                if cand.exists() and find_companion_poster(cand):
+                    cover_item = cand
+                    break
+            if cover_item is None:
+                cover_item = lib_root / hosted_groups[0]["items"][0]
+        if cover_item is None:
+            return
+        try:
+            cover_rel = cover_item.relative_to(lib_root).as_posix()
+        except ValueError:
+            cover_rel = cover_item.name
+        cover_ver = _get_media_thumb_version(cover_item)
+
+        if is_root_dir:
+            raw_root_name = lib_root.name if (lib_root.name and lib_root.name.lower() not in ("photos", "media", "/")) else ""
+            fallback_title = (lib_name or raw_root_name or "Archive").strip()
+            year_tag = fallback_title
+            display_name = raw_root_name or fallback_title
+        else:
+            parts = rel_path.split("/")
+            year_tag = parts[0] if len(parts) > 0 else "Archive"
+            if len(parts) > 1:
+                display_name = "/".join(parts[1:])
+            else:
+                display_name = parts[0]
+
+        photo_count = sum(1 for f in standalone_items if f.suffix.lower() in SUPPORTED_IMAGE_EXTS)
+        video_count = sum(1 for f in standalone_items if f.suffix.lower() in SUPPORTED_VIDEO_EXTS) + len(hosted_groups)
+        fav_photo_count = 0
+        fav_video_count = 0
+        if user_favs:
+            for f in standalone_items:
+                try:
+                    rel_f = f.relative_to(lib_root).as_posix()
+                except ValueError:
+                    rel_f = f.name
+                fk = rel_f if lib_id == "default" else f"{lib_id}::{rel_f}"
+                if fk in user_favs:
+                    if f.suffix.lower() in SUPPORTED_VIDEO_EXTS:
+                        fav_video_count += 1
+                    else:
+                        fav_photo_count += 1
+            for g in hosted_groups:
+                if any((rel_m if lib_id == "default" else f"{lib_id}::{rel_m}") in user_favs for rel_m in g["items"]):
+                    fav_video_count += 1
+
+        albums_flat.append({
+            "name": display_name,
+            "path": rel_path,
+            "year": year_tag,
+            "count": photo_count + video_count,
+            "photo_count": photo_count,
+            "video_count": video_count,
+            "fav_count": fav_photo_count + fav_video_count,
+            "fav_photo_count": fav_photo_count,
+            "fav_video_count": fav_video_count,
+            "has_video_groups": len(hosted_groups) > 0,
+            "cover": f"/api/thumb/400/{quote(cover_rel)}?lib={q_lib}&v={cover_ver}",
+            "is_hidden": is_hidden
+        })
+        seen_album_paths.add(rel_path)
+
     for root, dirs, files in _safe_walk_library(lib_root, ex_masks):
         current_dir = Path(root)
         is_root_dir = (current_dir == lib_root)
@@ -3147,59 +3941,37 @@ def scan_all_albums_recursive(
             continue
 
         valid_items = _collect_album_valid_items(current_dir, ex_exts, ex_masks, media_mode)
-        if not valid_items:
+        standalone_items = []
+        for f in valid_items:
+            try:
+                rel_f = f.relative_to(lib_root).as_posix()
+            except ValueError:
+                rel_f = f.name
+            if rel_f not in absorbed_rels:
+                standalone_items.append(f)
+
+        hosted_groups = hosted_groups_by_album.get(rel_path, []) if media_mode != "photo" else []
+        if not standalone_items and not hosted_groups:
             continue
 
-        if valid_items:
+        _emit_album_entry(rel_path, is_root_dir, is_hidden, standalone_items, hosted_groups)
+
+    # Also emit any host_album_path that holds cross-folder video groups even if the host folder had no direct files
+    if media_mode != "photo":
+        for host_rel, h_groups in hosted_groups_by_album.items():
+            if host_rel in seen_album_paths:
+                continue
+            is_root_dir = (host_rel == ROOT_ALBUM_KEY)
+            is_hidden = is_folder_hidden(host_rel, hidden_folders, lib_id)
+            if is_hidden and not show_hidden:
+                continue
+            host_dir = lib_root if is_root_dir else (lib_root / host_rel)
             try:
-                cover_rel = valid_items[0].relative_to(lib_root).as_posix()
-            except ValueError:
-                cover_rel = valid_items[0].name
-            cover_ver = _get_media_thumb_version(valid_items[0])
-
-            if is_root_dir:
-                raw_root_name = lib_root.name if (lib_root.name and lib_root.name.lower() not in ("photos", "media", "/")) else ""
-                fallback_title = (lib_name or raw_root_name or "Archive").strip()
-                year_tag = fallback_title
-                display_name = raw_root_name or fallback_title
-            else:
-                parts = rel_path.split("/")
-                year_tag = parts[0] if len(parts) > 0 else "Archive"
-                if len(parts) > 1:
-                    display_name = "/".join(parts[1:])
-                else:
-                    display_name = parts[0]
-
-            photo_count = sum(1 for f in valid_items if f.suffix.lower() in SUPPORTED_IMAGE_EXTS)
-            video_count = sum(1 for f in valid_items if f.suffix.lower() in SUPPORTED_VIDEO_EXTS)
-            fav_photo_count = 0
-            fav_video_count = 0
-            if user_favs:
-                for f in valid_items:
-                    try:
-                        rel_f = f.relative_to(lib_root).as_posix()
-                    except ValueError:
-                        rel_f = f.name
-                    fk = rel_f if lib_id == "default" else f"{lib_id}::{rel_f}"
-                    if fk in user_favs:
-                        if f.suffix.lower() in SUPPORTED_VIDEO_EXTS:
-                            fav_video_count += 1
-                        else:
-                            fav_photo_count += 1
-
-            albums_flat.append({
-                "name": display_name,
-                "path": rel_path,
-                "year": year_tag,
-                "count": len(valid_items),
-                "photo_count": photo_count,
-                "video_count": video_count,
-                "fav_count": fav_photo_count + fav_video_count,
-                "fav_photo_count": fav_photo_count,
-                "fav_video_count": fav_video_count,
-                "cover": f"/api/thumb/400/{quote(cover_rel)}?lib={q_lib}&v={cover_ver}",
-                "is_hidden": is_hidden
-            })
+                if not host_dir.exists() or not host_dir.is_dir():
+                    continue
+            except OSError:
+                continue
+            _emit_album_entry(host_rel, is_root_dir, is_hidden, [], h_groups)
 
     years_dict = {}
     for alb in sorted(albums_flat, key=lambda x: x["path"], reverse=True):
@@ -3419,6 +4191,9 @@ def get_album(album_path: str, lib: Optional[str] = "default", user: dict = Depe
     media_mode = get_library_media_mode(lib_id, db)
 
     valid_items = _collect_album_valid_items(target_dir, ex_exts, ex_masks, media_mode)
+    valid_groups, member_to_group = _resolve_library_video_groups(db, lib_id, lib_root)
+    absorbed_rels = set(member_to_group.keys())
+    hosted_groups = [g for g in valid_groups if g["host_album_path"] == rel_clean] if media_mode != "photo" else []
 
     photos = []
     exif_dirty = False
@@ -3430,11 +4205,98 @@ def get_album(album_path: str, lib: Optional[str] = "default", user: dict = Depe
     sync_video_budget = 6 if is_lite else 25
     deferred_items: list[Path] = []
 
+    def _build_video_item(item: Path, rel: str) -> dict:
+        nonlocal sync_video_budget, video_dirty
+        q_rel = quote(rel)
+        ext = item.suffix.lower()
+        fav_key = rel if lib_id == "default" else f"{lib_id}::{rel}"
+        item_display_name = _get_item_display_name(item, target_dir)
+        t_ver = _get_media_thumb_version(item)
+        try:
+            raw_stat = item.stat()
+            raw_mtime = raw_stat.st_mtime
+            raw_size = raw_stat.st_size
+        except OSError:
+            raw_mtime = 0.0
+            raw_size = 0
+
+        cached_vmeta, mtime, fsize = _peek_video_meta_cached(item)
+        if cached_vmeta is not None:
+            meta = cached_vmeta
+        elif sync_video_budget > 0:
+            sync_video_budget -= 1
+            meta, updated = extract_video_metadata(item)
+            if updated:
+                video_dirty = True
+        else:
+            deferred_items.append(item)
+            sort_dt = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(mtime)) if mtime else ""
+            meta = {
+                "duration": 0.0,
+                "duration_str": "VIDEO",
+                "width": 0,
+                "height": 0,
+                "resolution": "",
+                "video_codec": "",
+                "audio_codec": "",
+                "container": ext.lstrip(".").upper(),
+                "size_str": format_file_size(fsize),
+                "size_bytes": raw_size,
+                "is_interlaced": False,
+                "sort_date": sort_dt
+            }
+        # Use exact float st_mtime so hash matches stream_video / transcode_video_worker
+        _, existing_res = _find_existing_transcoded_video(item, raw_mtime)
+        parts = resolve_video_playback_parts(item)
+        total_bytes = int(meta.get("size_bytes") or 0)
+        if total_bytes <= 0:
+            try:
+                total_bytes = sum(pp.stat().st_size for pp in parts if pp.exists())
+            except OSError:
+                total_bytes = raw_size
+        w = int(meta.get("width") or 0)
+        h = int(meta.get("height") or 0)
+        is_dvd = ext == ".vob" or item.parent.name.lower() == "video_ts"
+        is_bd = ext in (".m2ts", ".mts") and _get_disc_movie_root(item) is not None
+        short_badge = _short_res_badge(w, h, ext, is_dvd=is_dvd, is_bd=is_bd)
+        container_lbl = meta.get("container") or ext.lstrip(".").upper()
+        size_lbl = meta.get("size_str") or format_file_size(total_bytes)
+        ver_label = f"{short_badge} • {container_lbl}"
+        if size_lbl:
+            ver_label += f" • {size_lbl}"
+        return {
+            "name": item_display_name,
+            "path": rel,
+            "media_type": "video",
+            "is_native_video": ext in SUPPORTED_NATIVE_VIDEO_EXTS,
+            "cached_resolution": existing_res,
+            "duration": meta.get("duration_str", "00:00"),
+            "duration_seconds": meta.get("duration", 0),
+            "width": w,
+            "height": h,
+            "size_bytes": total_bytes,
+            "size_str": size_lbl,
+            "short_badge": short_badge,
+            "version_label": ver_label,
+            "stream_url": f"/api/video/stream/{q_rel}?lib={q_lib}",
+            "thumb": f"/api/thumb/400/{q_rel}?lib={q_lib}&v={t_ver}",
+            "preview": f"/api/thumb/1200/{q_rel}?lib={q_lib}&v={t_ver}",
+            "original": f"/api/original/{q_rel}?lib={q_lib}",
+            "is_favorite": fav_key in user_favs,
+            "sort_date": meta.get("sort_date", ""),
+            "exif": {},
+            "video_info": meta if show_exif else {},
+            "is_interlaced": bool(meta.get("is_interlaced", False)),
+            "deinterlace_override": _get_video_deinterlace_override(lib_id, rel, db)
+        }
+
     for item in valid_items:
         try:
             rel = item.relative_to(lib_root).as_posix()
         except ValueError:
             rel = f"{rel_clean}/{item.name}" if rel_clean != ROOT_ALBUM_KEY else item.name
+        if rel in absorbed_rels:
+            continue
         q_rel = quote(rel)
         ext = item.suffix.lower()
         is_video = ext in SUPPORTED_VIDEO_EXTS
@@ -3443,49 +4305,7 @@ def get_album(album_path: str, lib: Optional[str] = "default", user: dict = Depe
         t_ver = _get_media_thumb_version(item)
 
         if is_video:
-            cached_vmeta, mtime, fsize = _peek_video_meta_cached(item)
-            if cached_vmeta is not None:
-                meta = cached_vmeta
-            elif sync_video_budget > 0:
-                sync_video_budget -= 1
-                meta, updated = extract_video_metadata(item)
-                if updated:
-                    video_dirty = True
-            else:
-                deferred_items.append(item)
-                sort_dt = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(mtime)) if mtime else ""
-                meta = {
-                    "duration": 0.0,
-                    "duration_str": "VIDEO",
-                    "width": 0,
-                    "height": 0,
-                    "resolution": "",
-                    "video_codec": "",
-                    "audio_codec": "",
-                    "container": ext.lstrip(".").upper(),
-                    "size_str": format_file_size(fsize),
-                    "sort_date": sort_dt
-                }
-            _, existing_res = _find_existing_transcoded_video(item, mtime)
-            photos.append({
-                "name": item_display_name,
-                "path": rel,
-                "media_type": "video",
-                "is_native_video": ext in SUPPORTED_NATIVE_VIDEO_EXTS,
-                "cached_resolution": existing_res,
-                "duration": meta.get("duration_str", "00:00"),
-                "duration_seconds": meta.get("duration", 0),
-                "width": meta.get("width", 0),
-                "height": meta.get("height", 0),
-                "stream_url": f"/api/video/stream/{q_rel}?lib={q_lib}",
-                "thumb": f"/api/thumb/400/{q_rel}?lib={q_lib}&v={t_ver}",
-                "preview": f"/api/thumb/1200/{q_rel}?lib={q_lib}&v={t_ver}",
-                "original": f"/api/original/{q_rel}?lib={q_lib}",
-                "is_favorite": fav_key in user_favs,
-                "sort_date": meta.get("sort_date", ""),
-                "exif": {},
-                "video_info": meta if show_exif else {}
-            })
+            photos.append(_build_video_item(item, rel))
         else:
             cached_exif, mtime = _peek_exif_cached(item)
             if cached_exif is not None:
@@ -3515,6 +4335,85 @@ def get_album(album_path: str, lib: Optional[str] = "default", user: dict = Depe
                 "exif": exif_data if show_exif else {},
                 "video_info": {}
             })
+
+    # Append hosted video groups (both same-folder and cross-folder merged movies)
+    for g in hosted_groups:
+        version_entries = []
+        poster_item_thumb = None
+        poster_item_preview = None
+        for m_rel in g["items"]:
+            m_path = lib_root / m_rel
+            if not m_path.exists():
+                continue
+            v_dict = _build_video_item(m_path, m_rel)
+            version_entries.append(v_dict)
+            if poster_item_thumb is None and find_companion_poster(m_path):
+                poster_item_thumb = v_dict["thumb"]
+                poster_item_preview = v_dict["preview"]
+        if len(version_entries) < 2:
+            photos.extend(version_entries)
+            continue
+
+        primary_path = _pick_group_primary_source(version_entries, g.get("primary_source_path"))
+
+        def _lightest_sort_key(v: dict) -> tuple:
+            w = int(v.get("width") or 0)
+            h = int(v.get("height") or 0)
+            area = w * h
+            ext = Path((v.get("path") or "").lower()).suffix
+            if area == 0:
+                if ext in (".vob", ".iso"):
+                    area = 720 * 576
+                elif ext in (".m2ts", ".mts"):
+                    area = 1920 * 1080
+                else:
+                    area = 1280 * 720
+            return (area, int(v.get("size_bytes") or 0), v.get("name", "").lower())
+
+        version_entries.sort(key=_lightest_sort_key)
+        for v in version_entries:
+            v["is_primary_source"] = (v["path"] == primary_path)
+
+        # Default version: lightest READY (native or cached) version; if none ready yet, pick primary_source_path
+        default_idx = None
+        for idx, v in enumerate(version_entries):
+            if v["is_native_video"] or bool(v["cached_resolution"]):
+                default_idx = idx
+                break
+        if default_idx is None:
+            for idx, v in enumerate(version_entries):
+                if v["path"] == primary_path:
+                    default_idx = idx
+                    break
+        if default_idx is None:
+            default_idx = 0
+
+        def_v = version_entries[default_idx]
+        prim_v = next((v for v in version_entries if v["path"] == primary_path), def_v)
+        badges: list[str] = []
+        for v in version_entries:
+            b = v.get("short_badge") or "VIDEO"
+            if b not in badges:
+                badges.append(b)
+
+        any_fav = any(v["is_favorite"] for v in version_entries)
+        photos.append({
+            **def_v,
+            "name": g["title"],
+            "thumb": poster_item_thumb or prim_v["thumb"],
+            "preview": poster_item_preview or prim_v["preview"],
+            "is_favorite": any_fav,
+            "is_video_group": True,
+            "group_id": g["id"],
+            "group_title": g["title"],
+            "primary_source_path": primary_path,
+            "explicit_primary_source_path": g.get("primary_source_path"),
+            "default_version_index": default_idx,
+            "version_badges": badges,
+            "versions": version_entries,
+        })
+
+    photos.sort(key=lambda x: (x.get("name") or "").lower())
 
     if exif_dirty:
         save_exif_cache()
@@ -3813,15 +4712,32 @@ def get_video_transcode_status(video_path: str, lib: Optional[str] = "default", 
         except Exception:
             cached_size_str = ""
 
-    _, active_res, active_state = _find_active_video_transcode(orig_path, stat.st_mtime)
-    if active_state and active_state.get("status") == "processing":
+    deint_override = _get_video_deinterlace_override(lib_id, rel_clean, db)
+    _, eff_deint = _resolve_deinterlace_filter(orig_path, lib_id, rel_clean, db)
+    cached_vmeta, _, _ = _peek_video_meta_cached(orig_path)
+    is_interlaced = bool(cached_vmeta.get("is_interlaced", False)) if cached_vmeta else False
+
+    extra_fields = {
+        "deinterlace_override": deint_override,
+        "effective_deinterlace": eff_deint,
+        "is_interlaced": is_interlaced,
+    }
+
+    active_tid, active_res, active_state = _find_active_video_transcode(orig_path, stat.st_mtime)
+    if active_state and active_state.get("status") in ("processing", "queued"):
         return {
-            "status": "processing",
+            "status": active_state.get("status"),
             "is_native": is_native,
             "transcoded": existing_file is not None,
             "cached_resolution": existing_res,
             "cached_size_str": cached_size_str,
             "processing_resolution": active_res,
+            "transcode_id": active_tid,
+            "progress": int(active_state.get("progress") or 0),
+            "eta_seconds": active_state.get("eta_seconds"),
+            "elapsed_seconds": active_state.get("elapsed_seconds") or 0,
+            "speed": active_state.get("speed") or 0.0,
+            **extra_fields,
         }
 
     if active_state and active_state.get("status") == "error":
@@ -3832,7 +4748,11 @@ def get_video_transcode_status(video_path: str, lib: Optional[str] = "default", 
             "cached_resolution": existing_res,
             "cached_size_str": cached_size_str,
             "processing_resolution": None,
+            "transcode_id": active_tid,
+            "progress": 0,
+            "eta_seconds": None,
             "error": active_state.get("error"),
+            **extra_fields,
         }
 
     if existing_file is not None:
@@ -3843,6 +4763,10 @@ def get_video_transcode_status(video_path: str, lib: Optional[str] = "default", 
             "cached_resolution": existing_res,
             "cached_size_str": cached_size_str,
             "processing_resolution": None,
+            "transcode_id": None,
+            "progress": 100,
+            "eta_seconds": None,
+            **extra_fields,
         }
 
     if is_native:
@@ -3853,6 +4777,10 @@ def get_video_transcode_status(video_path: str, lib: Optional[str] = "default", 
             "cached_resolution": None,
             "cached_size_str": "",
             "processing_resolution": None,
+            "transcode_id": None,
+            "progress": 0,
+            "eta_seconds": None,
+            **extra_fields,
         }
 
     return {
@@ -3862,17 +4790,72 @@ def get_video_transcode_status(video_path: str, lib: Optional[str] = "default", 
         "cached_resolution": None,
         "cached_size_str": "",
         "processing_resolution": None,
+        "transcode_id": None,
+        "progress": 0,
+        "eta_seconds": None,
+        **extra_fields,
+    }
+
+
+class VideoDeinterlaceRequest(BaseModel):
+    mode: str = "auto"  # "on" | "off" | "auto"
+    lib: Optional[str] = "default"
+
+
+@app.post("/api/video/deinterlace/{video_path:path}")
+def set_video_deinterlace_override(
+    video_path: str,
+    req: VideoDeinterlaceRequest,
+    lib: Optional[str] = None,
+    user: dict = Depends(get_current_user)
+):
+    rel_clean = unquote(video_path).strip("/")
+    db = load_db()
+    lib_id, _, _ = get_library_root(lib or req.lib or "default", db)
+    if not user_can_access_image(user, rel_clean, lib_id):
+        raise HTTPException(status_code=403, detail="Access denied")
+    orig_path = safe_resolve(rel_clean, lib_id, db)
+    if not is_valid_media(orig_path) or orig_path.suffix.lower() not in SUPPORTED_VIDEO_EXTS:
+        raise HTTPException(status_code=404, detail="File not found")
+
+    mode_clean = (req.mode or "auto").strip().lower()
+    if mode_clean not in ("on", "off", "auto"):
+        raise HTTPException(status_code=400, detail="Invalid deinterlace mode")
+
+    overrides = db.setdefault("video_deinterlace_overrides", {})
+    key = _video_override_key(lib_id, rel_clean)
+    if mode_clean == "auto":
+        overrides.pop(key, None)
+    else:
+        overrides[key] = mode_clean
+    save_db(db)
+    _, eff = _resolve_deinterlace_filter(orig_path, lib_id, rel_clean, db)
+    return {
+        "status": "ok",
+        "deinterlace_override": None if mode_clean == "auto" else mode_clean,
+        "effective_deinterlace": eff,
     }
 
 
 class VideoTranscodeRequest(BaseModel):
     resolution: str = "1080p"
+    deinterlace: Optional[str] = None  # "on" | "off" | "auto" | None
+    force: bool = False
+    save_deinterlace: bool = False
+
+
+@app.post("/api/video/transcode/cancel/{transcode_id}")
+def cancel_single_video_transcode(transcode_id: str, user: dict = Depends(get_current_user)):
+    tid = (transcode_id or "").strip()
+    if not tid:
+        raise HTTPException(status_code=400, detail="Invalid transcode_id")
+    ok = _cancel_transcode_by_id(tid)
+    return {"status": "canceled" if ok else "not_found", "transcode_id": tid}
 
 
 @app.post("/api/video/transcode/{video_path:path}")
 def trigger_video_transcode(
     video_path: str,
-    background_tasks: BackgroundTasks,
     req: Optional[VideoTranscodeRequest] = None,
     lib: Optional[str] = "default",
     resolution: Optional[str] = None,
@@ -3892,10 +4875,24 @@ def trigger_video_transcode(
     ext = orig_path.suffix.lower()
     is_native = ext in SUPPORTED_NATIVE_VIDEO_EXTS
     target_res = _normalize_video_cache_resolution(resolution or (req.resolution if req else "1080p"))
+    explicit_deint = (req.deinterlace or "").strip().lower() if req and req.deinterlace else None
+    if explicit_deint not in ("on", "off", "auto"):
+        explicit_deint = None
+    force_rebuild = bool(req.force) if req else False
+
+    if req and req.save_deinterlace and explicit_deint in ("on", "off", "auto"):
+        overrides = db.setdefault("video_deinterlace_overrides", {})
+        key = _video_override_key(lib_id, rel_clean)
+        if explicit_deint == "auto":
+            overrides.pop(key, None)
+        else:
+            overrides[key] = explicit_deint
+        save_db(db)
+
     stat = orig_path.stat()
 
     existing_file, existing_res = _find_existing_transcoded_video(orig_path, stat.st_mtime)
-    if existing_file is not None and existing_res == target_res:
+    if existing_file is not None and existing_res == target_res and not force_rebuild:
         return {
             "status": "ready",
             "is_native": is_native,
@@ -3903,32 +4900,59 @@ def trigger_video_transcode(
             "cached_resolution": existing_res,
         }
 
-    _, active_res, active_state = _find_active_video_transcode(orig_path, stat.st_mtime)
-    if active_state and active_state.get("status") == "processing":
+    active_tid, active_res, active_state = _find_active_video_transcode(orig_path, stat.st_mtime)
+    if active_state and active_state.get("status") in ("processing", "queued"):
         return {
-            "status": "processing",
+            "status": active_state.get("status"),
             "is_native": is_native,
             "processing_resolution": active_res,
+            "transcode_id": active_tid,
         }
 
     transcoded_file, transcode_id, norm_res = _get_video_cache_target(orig_path, stat.st_mtime, target_res)
     base_hash = _get_video_base_hash(orig_path, stat.st_mtime)
     legacy_hash = _get_legacy_video_hash(orig_path, stat.st_mtime)
+    display_name = _get_item_display_name(orig_path, orig_path.parent)
+    _, eff_deint = _resolve_deinterlace_filter(orig_path, lib_id, rel_clean, db, explicit_mode=explicit_deint)
+    now = time.time()
+
     with video_transcode_lock:
         for r in SUPPORTED_VIDEO_CACHE_RESOLUTIONS:
             video_transcode_status.pop(f"{base_hash}_{r}", None)
         video_transcode_status.pop(legacy_hash, None)
         video_transcode_status[transcode_id] = {
-            "status": "processing",
-            "progress": 5,
-            "resolution": norm_res
+            "transcode_id": transcode_id,
+            "status": "queued",
+            "progress": 0,
+            "eta_seconds": None,
+            "elapsed_seconds": 0,
+            "speed": 0.0,
+            "resolution": norm_res,
+            "deinterlace": eff_deint,
+            "display_name": display_name,
+            "video_path": rel_clean,
+            "lib_id": lib_id,
+            "is_batch": False,
+            "created_at": now,
+            "started_at": None,
+            "error": ""
         }
 
-    background_tasks.add_task(transcode_video_worker, orig_path, transcoded_file, transcode_id, norm_res)
+    _enqueue_manual_transcode({
+        "transcode_id": transcode_id,
+        "orig_path": orig_path,
+        "output_file": transcoded_file,
+        "resolution": norm_res,
+        "lib_id": lib_id,
+        "rel_path": rel_clean,
+        "deinterlace_mode": explicit_deint,
+        "display_name": display_name,
+    })
     return {
-        "status": "started",
+        "status": "queued",
         "is_native": is_native,
         "processing_resolution": norm_res,
+        "transcode_id": transcode_id,
     }
 
 
@@ -3945,7 +4969,7 @@ def delete_single_video_cache(video_path: str, lib: Optional[str] = "default", u
 
     stat = orig_path.stat()
     _, active_res, active_state = _find_active_video_transcode(orig_path, stat.st_mtime)
-    if active_state and active_state.get("status") == "processing":
+    if active_state and active_state.get("status") in ("processing", "queued"):
         raise HTTPException(status_code=409, detail=f"Video is currently transcoding ({active_res})")
 
     deleted_count, freed_bytes = _remove_video_cached_files(orig_path, stat.st_mtime)
@@ -3960,19 +4984,212 @@ def delete_single_video_cache(video_path: str, lib: Optional[str] = "default", u
     }
 
 
+class VideoGroupCreateRequest(BaseModel):
+    lib: str = "default"
+    title: str = ""
+    host_album_path: Optional[str] = None
+    items: List[str] = []
+    album_paths: List[str] = []
+    primary_source_path: Optional[str] = None
+
+
+class VideoGroupPatchRequest(BaseModel):
+    title: Optional[str] = None
+    items: Optional[List[str]] = None
+    primary_source_path: Optional[str] = None
+    clear_primary_source: bool = False
+
+
+@app.post("/api/video/groups")
+def create_video_group(req: VideoGroupCreateRequest, user: dict = Depends(get_current_user)):
+    if user["role"] != "admin":
+        raise HTTPException(status_code=403, detail="Admin only")
+    db = load_db()
+    lib_id, lib_root, _ = get_library_root(req.lib, db)
+    ex_exts, ex_masks, _ = get_filter_rules(db)
+    media_mode = get_library_media_mode(lib_id, db)
+
+    collected_rels: list[str] = []
+    seen_rels: set[str] = set()
+    source_albums: list[str] = []
+
+    def _add_video_rel(rel_str: str):
+        clean_r = unquote(rel_str).strip("/")
+        if not clean_r or clean_r in seen_rels:
+            return
+        try:
+            p = safe_resolve(clean_r, lib_id, db)
+        except HTTPException:
+            return
+        if not p.is_file() or p.suffix.lower() not in SUPPORTED_VIDEO_EXTS:
+            return
+        collected_rels.append(clean_r)
+        seen_rels.add(clean_r)
+        mr = _get_disc_movie_root(p)
+        parent_dir = mr if mr is not None else p.parent
+        try:
+            alb_r = parent_dir.relative_to(lib_root).as_posix()
+            if alb_r in ("", "."):
+                alb_r = ROOT_ALBUM_KEY
+        except ValueError:
+            alb_r = ROOT_ALBUM_KEY
+        source_albums.append(alb_r)
+
+    # Expand any already-grouped items referenced via items or album_paths
+    existing_groups = db.get("video_groups", [])
+    existing_by_id = {g.get("id"): g for g in existing_groups if g.get("lib_id", "default") == lib_id}
+
+    for raw_item in (req.items or []):
+        if raw_item in existing_by_id:
+            for m in existing_by_id[raw_item].get("items", []):
+                _add_video_rel(m)
+        else:
+            _add_video_rel(raw_item)
+
+    for raw_alb in (req.album_paths or []):
+        clean_alb = unquote(raw_alb).strip("/")
+        if clean_alb in ("", "."):
+            clean_alb = ROOT_ALBUM_KEY
+        source_albums.append(clean_alb)
+        try:
+            alb_dir = safe_resolve(clean_alb, lib_id, db)
+            if alb_dir.is_dir():
+                vitems = _collect_album_valid_items(alb_dir, ex_exts, ex_masks, media_mode)
+                for vp in vitems:
+                    if vp.suffix.lower() in SUPPORTED_VIDEO_EXTS:
+                        try:
+                            _add_video_rel(vp.relative_to(lib_root).as_posix())
+                        except ValueError:
+                            pass
+        except HTTPException:
+            pass
+        # Also include any groups already hosted in this album
+        for g in existing_groups:
+            if g.get("lib_id", "default") == lib_id and (g.get("host_album_path") or ROOT_ALBUM_KEY) == clean_alb:
+                for m in g.get("items", []):
+                    _add_video_rel(m)
+
+    if len(collected_rels) < 2:
+        raise HTTPException(status_code=400, detail="Select at least 2 video files to group")
+
+    # Remove these items from any previous groups in this library
+    updated_groups = []
+    for g in existing_groups:
+        if g.get("lib_id", "default") != lib_id:
+            updated_groups.append(g)
+            continue
+        rem = [m for m in (g.get("items") or []) if m not in seen_rels]
+        if len(rem) >= 2:
+            g_copy = dict(g)
+            g_copy["items"] = rem
+            if g_copy.get("primary_source_path") not in rem:
+                g_copy["primary_source_path"] = None
+            updated_groups.append(g_copy)
+
+    host_alb = (req.host_album_path or "").strip("/")
+    if not host_alb:
+        host_alb = _compute_common_parent_album(source_albums)
+    if host_alb in ("", "."):
+        host_alb = ROOT_ALBUM_KEY
+
+    title = (req.title or "").strip()
+    if not title:
+        if host_alb != ROOT_ALBUM_KEY and len(set(source_albums)) > 1:
+            title = host_alb.split("/")[-1]
+        else:
+            title = Path(collected_rels[0]).stem
+
+    prim = (req.primary_source_path or "").strip("/") or None
+    if prim and prim not in seen_rels:
+        prim = None
+
+    new_group = {
+        "id": f"vg_{uuid.uuid4().hex[:8]}",
+        "lib_id": lib_id,
+        "host_album_path": host_alb,
+        "title": title,
+        "items": collected_rels,
+        "primary_source_path": prim
+    }
+    updated_groups.append(new_group)
+    db["video_groups"] = updated_groups
+    save_db(db)
+    return {"status": "ok", "group": new_group}
+
+
+@app.patch("/api/video/groups/{group_id}")
+def update_video_group(group_id: str, req: VideoGroupPatchRequest, user: dict = Depends(get_current_user)):
+    if user["role"] != "admin":
+        raise HTTPException(status_code=403, detail="Admin only")
+    db = load_db()
+    groups = db.get("video_groups", [])
+    target = next((g for g in groups if g.get("id") == group_id), None)
+    if not target:
+        raise HTTPException(status_code=404, detail="Video group not found")
+
+    if req.title is not None and req.title.strip():
+        target["title"] = req.title.strip()
+
+    if req.items is not None:
+        clean_items = [unquote(x).strip("/") for x in req.items if x and x.strip("/")]
+        if len(clean_items) < 2:
+            db["video_groups"] = [g for g in groups if g.get("id") != group_id]
+            save_db(db)
+            return {"status": "deleted", "group_id": group_id}
+        target["items"] = clean_items
+        if target.get("primary_source_path") not in clean_items:
+            target["primary_source_path"] = None
+
+    if req.clear_primary_source:
+        target["primary_source_path"] = None
+    elif req.primary_source_path is not None:
+        prim = unquote(req.primary_source_path).strip("/")
+        if prim == "":
+            target["primary_source_path"] = None
+        elif prim in (target.get("items") or []):
+            target["primary_source_path"] = prim
+        else:
+            raise HTTPException(status_code=400, detail="primary_source_path must be a member of the group")
+
+    save_db(db)
+    return {"status": "ok", "group": target}
+
+
+@app.delete("/api/video/groups/{group_id}")
+def delete_video_group(group_id: str, user: dict = Depends(get_current_user)):
+    if user["role"] != "admin":
+        raise HTTPException(status_code=403, detail="Admin only")
+    db = load_db()
+    groups = db.get("video_groups", [])
+    new_groups = [g for g in groups if g.get("id") != group_id]
+    if len(new_groups) == len(groups):
+        raise HTTPException(status_code=404, detail="Video group not found")
+    db["video_groups"] = new_groups
+    save_db(db)
+    return {"status": "ok", "group_id": group_id}
+
+
 class VideoPregenerateRequest(BaseModel):
     lib: str = "all"
     resolution: str = "1080p"
     scope: str = "unsupported"  # "unsupported" | "unsupported_and_highres" | "all"
+    force_rebuild: bool = False
 
 
 def _collect_videos_needing_cache(
     db: dict,
     resolution: str = "1080p",
     scope: str = "unsupported",
-    target_lib: str = "all"
-) -> list[tuple[Path, Path, str, str]]:
-    """Collect (orig_path, output_file, transcode_id, resolution) for videos not yet cached."""
+    target_lib: str = "all",
+    force_rebuild: bool = False
+) -> list[dict]:
+    """
+    Collect video transcode tasks respecting:
+    - show_hidden_albums setting
+    - force_rebuild flag
+    - manual video_groups (skip group if a web-ready native version already exists;
+      otherwise transcode ONLY the group's primary source — e.g. AVCHD over DVD)
+    """
     norm_res = _normalize_video_cache_resolution(resolution)
     profile = VIDEO_CACHE_PROFILES[norm_res]
     max_long = profile["max_long"]
@@ -3982,8 +5199,26 @@ def _collect_videos_needing_cache(
         norm_scope = "unsupported"
 
     ex_exts, ex_masks, hidden_folders = get_filter_rules(db)
+    show_hidden = bool(db.get("settings", {}).get("show_hidden_albums", False))
     libs = get_libraries_list(db)
-    tasks_list = []
+    tasks_list: list[dict] = []
+
+    def _estimate_video_weight_info(p: Path) -> tuple[float, int, int, int, bool]:
+        """Return (duration_sec, total_bytes, width, height, is_interlaced)."""
+        cached_vmeta, _, _ = _peek_video_meta_cached(p)
+        meta = cached_vmeta or {}
+        dur = float(meta.get("duration") or 0.0)
+        w = int(meta.get("width") or 0)
+        h = int(meta.get("height") or 0)
+        is_int = bool(meta.get("is_interlaced", False))
+        parts = resolve_video_playback_parts(p)
+        total_bytes = int(meta.get("size_bytes") or 0)
+        if total_bytes <= 0:
+            try:
+                total_bytes = sum(pp.stat().st_size for pp in parts if pp.exists())
+            except OSError:
+                total_bytes = 0
+        return dur, total_bytes, w, h, is_int
 
     for lib in libs:
         lid = lib.get("id", "default")
@@ -3998,6 +5233,10 @@ def _collect_videos_needing_cache(
             continue
         if not lib_root.exists():
             continue
+
+        valid_groups, member_to_group = _resolve_library_video_groups(db, lid, lib_root)
+        processed_group_ids: set[str] = set()
+
         for root, dirs, files in _safe_walk_library(lib_root, ex_masks):
             current_dir = Path(root)
             dirs[:] = [d for d in dirs if d.lower() not in DISC_INTERNAL_DIRS]
@@ -4005,49 +5244,149 @@ def _collect_videos_needing_cache(
                 if current_dir.name.lower() in DISC_INTERNAL_DIRS:
                     dirs[:] = []
                     continue
-                rel = current_dir.relative_to(lib_root).as_posix()
-                if is_folder_hidden(rel, hidden_folders, lid):
+                rel_dir = current_dir.relative_to(lib_root).as_posix()
+                if is_folder_hidden(rel_dir, hidden_folders, lid) and not show_hidden:
                     dirs[:] = []
                     continue
-            elif is_folder_hidden(ROOT_ALBUM_KEY, hidden_folders, lid):
+            elif is_folder_hidden(ROOT_ALBUM_KEY, hidden_folders, lid) and not show_hidden:
                 continue
+
             valid_items = _collect_album_valid_items(current_dir, ex_exts, ex_masks, media_mode)
             for p in valid_items:
                 ext = p.suffix.lower()
                 if ext not in SUPPORTED_VIDEO_EXTS:
                     continue
+                try:
+                    rel_p = p.relative_to(lib_root).as_posix()
+                except ValueError:
+                    continue
 
+                # Check if this video belongs to a manual video group
+                grp = member_to_group.get(rel_p)
+                if grp is not None:
+                    gid = grp["id"]
+                    if gid in processed_group_ids:
+                        continue
+                    processed_group_ids.add(gid)
+
+                    # Evaluate all members of the group
+                    member_entries = []
+                    has_ready_native = False
+                    has_any_cached = False
+                    for m_rel in grp["items"]:
+                        m_path = lib_root / m_rel
+                        if not m_path.exists():
+                            continue
+                        try:
+                            m_stat = m_path.stat()
+                        except OSError:
+                            continue
+                        m_ext = m_path.suffix.lower()
+                        m_dur, m_bytes, m_w, m_h, m_int = _estimate_video_weight_info(m_path)
+                        if m_ext in SUPPORTED_NATIVE_VIDEO_EXTS:
+                            if norm_scope == "unsupported":
+                                has_ready_native = True
+                            else:
+                                if m_w == 0 and m_h == 0:
+                                    m_meta, _ = extract_video_metadata(m_path)
+                                    m_w = int(m_meta.get("width") or 0)
+                                    m_h = int(m_meta.get("height") or 0)
+                                    m_dur = float(m_meta.get("duration") or m_dur)
+                                    m_int = bool(m_meta.get("is_interlaced", m_int))
+                                long_s, short_s = max(m_w, m_h), min(m_w, m_h)
+                                if (long_s <= max_long and short_s <= max_short) or (long_s == 0):
+                                    has_ready_native = True
+                        ex_f, _ = _find_existing_transcoded_video(m_path, m_stat.st_mtime)
+                        if ex_f is not None:
+                            has_any_cached = True
+                        member_entries.append({
+                            "path": m_rel,
+                            "file_path": m_path,
+                            "stat": m_stat,
+                            "width": m_w,
+                            "height": m_h,
+                            "size_bytes": m_bytes,
+                            "duration": m_dur,
+                            "video_info": {"is_interlaced": m_int}
+                        })
+
+                    if not member_entries:
+                        continue
+                    # Skip group if a web-ready native sibling already exists (unless force_rebuild)
+                    if has_ready_native and not force_rebuild:
+                        continue
+                    # Skip group if any sibling already has a cached version (unless force_rebuild)
+                    if has_any_cached and not force_rebuild:
+                        continue
+
+                    prim_rel = _pick_group_primary_source(member_entries, grp.get("primary_source_path"))
+                    chosen = next((e for e in member_entries if e["path"] == prim_rel), member_entries[0])
+                    chosen_path = chosen["file_path"]
+                    chosen_stat = chosen["stat"]
+                    out_file, transcode_id, _ = _get_video_cache_target(chosen_path, chosen_stat.st_mtime, norm_res)
+                    tasks_list.append({
+                        "orig_path": chosen_path,
+                        "output_file": out_file,
+                        "transcode_id": transcode_id,
+                        "resolution": norm_res,
+                        "lib_id": lid,
+                        "rel_path": chosen["path"],
+                        "display_name": f"{grp['title']} ({_get_item_display_name(chosen_path, chosen_path.parent)})",
+                        "est_duration": chosen["duration"],
+                        "size_bytes": chosen["size_bytes"],
+                    })
+                    continue
+
+                # Standalone video
                 try:
                     stat = p.stat()
                 except OSError:
                     continue
 
-                # Skip videos that already have a cached version in any resolution
-                existing_file, _ = _find_existing_transcoded_video(p, stat.st_mtime)
-                if existing_file is not None:
-                    continue
+                if not force_rebuild:
+                    existing_file, _ = _find_existing_transcoded_video(p, stat.st_mtime)
+                    if existing_file is not None:
+                        continue
 
+                dur_s, size_b, w, h, _ = _estimate_video_weight_info(p)
                 if norm_scope == "unsupported":
                     if ext not in SUPPORTED_TRANSCODE_VIDEO_EXTS:
                         continue
                 elif norm_scope == "unsupported_and_highres":
                     if ext not in SUPPORTED_TRANSCODE_VIDEO_EXTS:
-                        meta, _ = extract_video_metadata(p)
-                        w = int(meta.get("width") or 0)
-                        h = int(meta.get("height") or 0)
+                        if w == 0 and h == 0:
+                            meta, _ = extract_video_metadata(p)
+                            w = int(meta.get("width") or 0)
+                            h = int(meta.get("height") or 0)
+                            dur_s = float(meta.get("duration") or dur_s)
                         long_side = max(w, h)
                         short_side = min(w, h)
                         if not (long_side > max_long or short_side > max_short):
                             continue
 
                 out_file, transcode_id, _ = _get_video_cache_target(p, stat.st_mtime, norm_res)
-                tasks_list.append((p, out_file, transcode_id, norm_res))
+                tasks_list.append({
+                    "orig_path": p,
+                    "output_file": out_file,
+                    "transcode_id": transcode_id,
+                    "resolution": norm_res,
+                    "lib_id": lid,
+                    "rel_path": rel_p,
+                    "display_name": _get_item_display_name(p, p.parent),
+                    "est_duration": dur_s,
+                    "size_bytes": size_b,
+                })
 
     return tasks_list
 
 
-def run_all_video_cache_task(target_lib: str = "all", resolution: str = "1080p", scope: str = "unsupported"):
-    global video_pregen_status
+def run_all_video_cache_task(
+    target_lib: str = "all",
+    resolution: str = "1080p",
+    scope: str = "unsupported",
+    force_rebuild: bool = False
+):
+    global video_pregen_status, _batch_current_tid
     db = load_db()
     if db.get("settings", {}).get("lite_mode", False):
         with video_pregen_lock:
@@ -4057,32 +5396,144 @@ def run_all_video_cache_task(target_lib: str = "all", resolution: str = "1080p",
         return
 
     norm_res = _normalize_video_cache_resolution(resolution)
-    tasks_list = _collect_videos_needing_cache(db, norm_res, scope, target_lib)
+    tasks_list = _collect_videos_needing_cache(db, norm_res, scope, target_lib, force_rebuild=force_rebuild)
+
+    # Compute duration/size weights for accurate ETA across heterogeneous videos (clips + full DVDs)
+    known_bps_samples = [t["size_bytes"] / t["est_duration"] for t in tasks_list if t["est_duration"] > 5 and t["size_bytes"] > 0]
+    fallback_bps = (sum(known_bps_samples) / len(known_bps_samples)) if known_bps_samples else (1.2 * 1024 * 1024)
+    weights: list[float] = []
+    for t in tasks_list:
+        if t["est_duration"] > 1.0:
+            weights.append(float(t["est_duration"]))
+        elif t["size_bytes"] > 0:
+            weights.append(max(10.0, float(t["size_bytes"]) / max(100_000.0, fallback_bps)))
+        else:
+            weights.append(60.0)
+    total_weight = sum(weights) if weights else 1.0
+
+    started_at = time.time()
     with video_pregen_lock:
         video_pregen_status["total"] = len(tasks_list)
         video_pregen_status["processed"] = 0
+        video_pregen_status["succeeded"] = 0
+        video_pregen_status["failed"] = 0
+        video_pregen_status["failed_files"] = []
+        video_pregen_status["limit_reached"] = False
+        video_pregen_status["limit_message"] = ""
+        video_pregen_status["started_at"] = started_at
+        video_pregen_status["elapsed_seconds"] = 0
+        video_pregen_status["eta_seconds"] = None
+        video_pregen_status["overall_progress"] = 0.0
+        video_pregen_status["current_file_progress"] = 0
+        video_pregen_status["current_file_eta_seconds"] = None
 
-    for idx, (orig_path, out_file, transcode_id, res_item) in enumerate(tasks_list, start=1):
+    completed_weight = 0.0
+    max_gb = float(db.get("settings", {}).get("video_cache_max_gb", DEFAULT_VIDEO_CACHE_MAX_GB))
+    max_bytes = int(max_gb * (1024 ** 3)) if max_gb > 0 else 0
+
+    for idx, task in enumerate(tasks_list, start=1):
         with video_pregen_lock:
             if video_pregen_status["cancel_requested"]:
                 break
-            video_pregen_status["current_file"] = orig_path.name
 
-        try:
-            transcode_video_worker(orig_path, out_file, transcode_id, res_item)
-        except Exception as exc:
+        # Guard against LRU self-eviction: stop cleanly if video cache limit is reached
+        if max_bytes > 0:
+            breakdown = get_cache_size_breakdown()
+            if breakdown.get("video_cache_size_bytes", 0) >= max_bytes:
+                with video_pregen_lock:
+                    video_pregen_status["limit_reached"] = True
+                    video_pregen_status["limit_message"] = f"Cache limit reached ({max_gb:g} GB)"
+                break
+
+        w_cur = weights[idx - 1]
+        with video_pregen_lock:
+            video_pregen_status["current_file"] = task["display_name"]
+            video_pregen_status["current_file_progress"] = 0
+            video_pregen_status["current_file_eta_seconds"] = None
+
+        def _on_progress(file_pct: int, out_sec: float, file_eta: Optional[int], speed: float):
+            now = time.time()
+            elapsed = max(0.1, now - started_at)
+            done_w = completed_weight + w_cur * (max(0, min(100, file_pct)) / 100.0)
+            ov_pct = min(99.9, (done_w / total_weight) * 100.0) if total_weight > 0 else 0.0
+            ov_eta = None
+            if done_w > 0 and elapsed >= 3.0 and total_weight > done_w:
+                ov_eta = max(0, int(round(elapsed * (total_weight - done_w) / done_w)))
+            elif file_eta is not None and idx == len(tasks_list):
+                ov_eta = file_eta
             with video_pregen_lock:
-                video_pregen_status["error"] = str(exc)
+                video_pregen_status["current_file_progress"] = file_pct
+                video_pregen_status["current_file_eta_seconds"] = file_eta
+                video_pregen_status["overall_progress"] = round(ov_pct, 1)
+                video_pregen_status["elapsed_seconds"] = int(round(elapsed))
+                video_pregen_status["eta_seconds"] = ov_eta
+
+        ok = False
+        err_msg = ""
+        with _ffmpeg_exec_lock:
+            with video_pregen_lock:
+                if video_pregen_status["cancel_requested"]:
+                    break
+            _batch_current_tid = task["transcode_id"]
+            try:
+                ok, err_msg = transcode_video_worker(
+                    orig_path=task["orig_path"],
+                    output_file=task["output_file"],
+                    transcode_id=task["transcode_id"],
+                    resolution=task["resolution"],
+                    lib_id=task["lib_id"],
+                    rel_path=task["rel_path"],
+                    display_name=task["display_name"],
+                    enforce_lru=False,
+                    is_batch=True,
+                    progress_cb=_on_progress
+                )
+            except Exception as exc:
+                ok = False
+                err_msg = str(exc)
+            finally:
+                _batch_current_tid = None
+
+        completed_weight += w_cur
+        now = time.time()
+        elapsed = max(0.1, now - started_at)
+        ov_pct = min(100.0, (completed_weight / total_weight) * 100.0) if total_weight > 0 else 100.0
+        ov_eta = None
+        if completed_weight > 0 and total_weight > completed_weight:
+            ov_eta = max(0, int(round(elapsed * (total_weight - completed_weight) / completed_weight)))
 
         with video_pregen_lock:
+            if video_pregen_status["cancel_requested"]:
+                break
             video_pregen_status["processed"] = idx
+            video_pregen_status["overall_progress"] = round(ov_pct, 1)
+            video_pregen_status["elapsed_seconds"] = int(round(elapsed))
+            video_pregen_status["eta_seconds"] = ov_eta
+            video_pregen_status["current_file_progress"] = 100 if ok else 0
+            if ok:
+                video_pregen_status["succeeded"] += 1
+            else:
+                video_pregen_status["failed"] += 1
+                ff_list = video_pregen_status.get("failed_files", [])
+                if len(ff_list) < 20:
+                    ff_list.append({
+                        "file": task["display_name"],
+                        "error": (err_msg or "FFmpeg error")[:200]
+                    })
+                    video_pregen_status["failed_files"] = ff_list
         gc.collect()
 
     save_video_meta_cache()
     with video_pregen_lock:
         video_pregen_status["running"] = False
         video_pregen_status["cancel_requested"] = False
-        video_pregen_status["current_file"] = "DONE"
+        video_pregen_status["eta_seconds"] = 0
+        if not video_pregen_status["limit_reached"]:
+            video_pregen_status["current_file"] = "DONE"
+            if video_pregen_status["total"] == 0 or video_pregen_status["processed"] >= video_pregen_status["total"]:
+                video_pregen_status["overall_progress"] = 100.0
+        else:
+            video_pregen_status["current_file"] = "LIMIT_REACHED"
     gc.collect()
 
 
@@ -4107,6 +5558,7 @@ def start_video_pregenerate(
     norm_scope = ((req.scope if req else "unsupported") or "unsupported").strip().lower()
     if norm_scope not in ("unsupported", "unsupported_and_highres", "all"):
         norm_scope = "unsupported"
+    force_rebuild = bool(req.force_rebuild) if req else False
 
     with video_pregen_lock:
         if video_pregen_status["running"]:
@@ -4114,13 +5566,25 @@ def start_video_pregenerate(
         video_pregen_status["running"] = True
         video_pregen_status["cancel_requested"] = False
         video_pregen_status["processed"] = 0
+        video_pregen_status["succeeded"] = 0
+        video_pregen_status["failed"] = 0
+        video_pregen_status["failed_files"] = []
+        video_pregen_status["limit_reached"] = False
+        video_pregen_status["limit_message"] = ""
         video_pregen_status["total"] = 0
         video_pregen_status["current_file"] = "SCANNING"
+        video_pregen_status["current_file_progress"] = 0
+        video_pregen_status["current_file_eta_seconds"] = None
+        video_pregen_status["overall_progress"] = 0.0
+        video_pregen_status["started_at"] = time.time()
+        video_pregen_status["elapsed_seconds"] = 0
+        video_pregen_status["eta_seconds"] = None
         video_pregen_status["error"] = ""
         video_pregen_status["target_lib"] = target_lib
         video_pregen_status["resolution"] = norm_res
         video_pregen_status["scope"] = norm_scope
-    background_tasks.add_task(run_all_video_cache_task, target_lib, norm_res, norm_scope)
+        video_pregen_status["force_rebuild"] = force_rebuild
+    background_tasks.add_task(run_all_video_cache_task, target_lib, norm_res, norm_scope, force_rebuild)
     return {"status": "started", "progress": video_pregen_status.copy()}
 
 
@@ -4131,6 +5595,9 @@ def cancel_video_pregenerate(user: dict = Depends(get_current_user)):
     with video_pregen_lock:
         video_pregen_status["cancel_requested"] = True
         video_pregen_status["running"] = False
+    cur_tid = _batch_current_tid
+    if cur_tid:
+        _terminate_transcode_process(cur_tid)
     return {"status": "canceled"}
 
 
@@ -4140,5 +5607,8 @@ def get_video_pregenerate_status(user: dict = Depends(get_current_user)):
         raise HTTPException(status_code=403, detail="Admin only")
     with video_pregen_lock:
         res = video_pregen_status.copy()
+        if res.get("running") and res.get("started_at"):
+            res["elapsed_seconds"] = max(0, int(round(time.time() - res["started_at"])))
+    res["active_transcodes"] = _get_active_transcodes_snapshot()
     res.update(get_cache_size_breakdown())
     return res

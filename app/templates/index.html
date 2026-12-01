@@ -365,10 +365,22 @@
           <p class="text-xs tracking-[0.2em] uppercase text-stone-400" data-i18n="home_subtitle">Все альбомы и подпапки вашего архива</p>
           <div class="flex flex-wrap items-center justify-between gap-3 mt-2">
             <p id="home-totals-summary" class="text-xs tracking-[0.15em] text-stone-500 dark:text-stone-400"></p>
-            <a id="home-fav-zip-btn" href="#" class="hidden inline-flex items-center gap-1.5 bg-stone-900 hover:bg-black dark:bg-stone-100 dark:hover:bg-white dark:text-stone-900 text-white px-3.5 py-1.5 text-xs tracking-[0.12em] uppercase transition shadow-sm">
-              <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-              <span id="home-fav-zip-label" data-i18n="download_fav_zip">Скачать избранное (ZIP)</span>
-            </a>
+            <div class="flex flex-wrap items-center gap-2">
+              <button type="button" id="home-merge-toggle-btn" onclick="toggleHomeMergeMode()" class="hidden inline-flex items-center gap-1.5 border border-stone-300 dark:border-stone-700 hover:border-stone-800 dark:hover:border-stone-300 px-3 py-1.5 text-xs tracking-[0.12em] uppercase transition">
+                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="8.5" y="14" width="7" height="7"/><path d="M6.5 10v2h11v-2M12 12v2"/></svg>
+                <span data-i18n="btn_merge_videos">Объединить видео</span>
+              </button>
+              <a id="home-fav-zip-btn" href="#" class="hidden inline-flex items-center gap-1.5 bg-stone-900 hover:bg-black dark:bg-stone-100 dark:hover:bg-white dark:text-stone-900 text-white px-3.5 py-1.5 text-xs tracking-[0.12em] uppercase transition shadow-sm">
+                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                <span id="home-fav-zip-label" data-i18n="download_fav_zip">Скачать избранное (ZIP)</span>
+              </a>
+            </div>
+          </div>
+          <div id="home-merge-bar" class="hidden mt-4 p-3.5 bg-stone-100 dark:bg-[#1c1c1c] border border-stone-300 dark:border-stone-700 flex flex-wrap items-center gap-3 text-xs">
+            <span id="home-merge-count" class="font-semibold uppercase tracking-wider text-stone-700 dark:text-stone-200">Выбрано: 0</span>
+            <input type="text" id="home-merge-title" placeholder="Название фильма..." data-i18n-placeholder="merge_title_placeholder" class="flex-1 min-w-[200px] border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#121212] px-3 py-1.5 text-xs" />
+            <button type="button" id="home-merge-confirm-btn" onclick="confirmHomeMerge()" class="bg-stone-900 hover:bg-black dark:bg-stone-100 dark:hover:bg-white dark:text-stone-900 text-white px-4 py-1.5 uppercase tracking-wider transition disabled:opacity-40" data-i18n="btn_merge_confirm">Объединить</button>
+            <button type="button" onclick="toggleHomeMergeMode(false)" class="border border-stone-300 dark:border-stone-700 px-3 py-1.5 uppercase tracking-wider hover:bg-stone-200 dark:hover:bg-stone-800 transition" data-i18n="btn_cancel">Отмена</button>
           </div>
         </div>
         <div id="years-container" class="space-y-16"></div>
@@ -408,6 +420,10 @@
             </div>
 
             <div class="flex flex-wrap items-center gap-3 text-xs tracking-[0.12em] uppercase">
+              <button type="button" id="album-merge-toggle-btn" onclick="toggleAlbumMergeMode()" class="hidden inline-flex items-center gap-1.5 border border-stone-300 dark:border-stone-700 hover:border-stone-800 dark:hover:border-stone-300 px-3 py-1.5 transition">
+                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="8.5" y="14" width="7" height="7"/><path d="M6.5 10v2h11v-2M12 12v2"/></svg>
+                <span data-i18n="btn_merge_videos">Объединить видео</span>
+              </button>
               <div class="flex items-center space-x-2">
                 <span class="text-stone-400" data-i18n="sort_label">Сортировка:</span>
                 <select id="album-sort-select" onchange="changeAlbumSort(this.value)" class="border border-stone-300 dark:border-stone-700 bg-transparent dark:bg-[#181818] px-2.5 py-1.5 text-xs focus:outline-none">
@@ -429,6 +445,15 @@
                 </a>
               </div>
             </div>
+          </div>
+          <div id="album-merge-bar" class="hidden mt-4 p-3.5 bg-stone-100 dark:bg-[#1c1c1c] border border-stone-300 dark:border-stone-700 flex flex-wrap items-center gap-3 text-xs">
+            <span id="album-merge-count" class="font-semibold uppercase tracking-wider text-stone-700 dark:text-stone-200">Выбрано: 0</span>
+            <input type="text" id="album-merge-title" placeholder="Название фильма..." data-i18n-placeholder="merge_title_placeholder" class="flex-1 min-w-[180px] border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#121212] px-3 py-1.5 text-xs" />
+            <select id="album-merge-primary" class="border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#121212] px-2.5 py-1.5 text-xs max-w-[240px]">
+              <option value="" data-i18n="merge_primary_auto">Исходник кэша: Авто (лучший)</option>
+            </select>
+            <button type="button" id="album-merge-confirm-btn" onclick="confirmAlbumMerge()" class="bg-stone-900 hover:bg-black dark:bg-stone-100 dark:hover:bg-white dark:text-stone-900 text-white px-4 py-1.5 uppercase tracking-wider transition disabled:opacity-40" data-i18n="btn_merge_confirm">Объединить</button>
+            <button type="button" onclick="toggleAlbumMergeMode(false)" class="border border-stone-300 dark:border-stone-700 px-3 py-1.5 uppercase tracking-wider hover:bg-stone-200 dark:hover:bg-stone-800 transition" data-i18n="btn_cancel">Отмена</button>
           </div>
         </div>
 
@@ -465,7 +490,7 @@
             <span id="lb-video-quality-label">VIDEO</span>
             <svg class="w-3 h-3 opacity-70" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
           </button>
-          <div id="lb-video-quality-menu" class="hidden absolute left-0 mt-1.5 w-64 bg-white dark:bg-[#1a1a1a] border border-stone-200 dark:border-stone-700 shadow-xl z-40 py-1 text-[11px] tracking-wider uppercase"></div>
+          <div id="lb-video-quality-menu" class="hidden absolute left-0 mt-1.5 w-72 max-h-[65vh] overflow-y-auto bg-white dark:bg-[#1a1a1a] border border-stone-200 dark:border-stone-700 shadow-xl z-40 py-1 text-[11px] tracking-wider uppercase"></div>
         </div>
       </div>
 
@@ -530,14 +555,19 @@
           <button type="button" data-res="720p" onclick="selectLightboxTranscodeRes('720p')" class="lb-res-opt px-3 py-1.5 text-[11px] tracking-wider uppercase border border-stone-300 dark:border-stone-700 transition">720p (HD)</button>
           <button type="button" data-res="480p" onclick="selectLightboxTranscodeRes('480p')" class="lb-res-opt px-3 py-1.5 text-[11px] tracking-wider uppercase border border-stone-300 dark:border-stone-700 transition">480p (SD)</button>
         </div>
+        <label id="lb-transcode-deint-wrap" class="inline-flex items-center gap-2 text-[11px] text-stone-600 dark:text-stone-300 cursor-pointer select-none">
+          <input type="checkbox" id="lb-transcode-deint" class="accent-stone-900 dark:accent-stone-100 w-3.5 h-3.5" />
+          <span data-i18n="video_deint_checkbox">Деинтерлейсинг (убрать гребёнку)</span>
+        </label>
         <button type="button" id="lb-btn-start-transcode" onclick="startCurrentTranscode()" class="bg-stone-800 hover:bg-black dark:bg-stone-200 dark:hover:bg-white text-white dark:text-stone-900 px-5 py-2.5 text-xs uppercase tracking-widest transition flex items-center gap-2 shadow-sm">
           <span id="lb-transcode-btn-text" data-i18n="video_transcode_btn">Перекодировать для просмотра</span>
         </button>
         <div id="lb-transcode-progress" class="hidden w-full space-y-2">
-          <div class="w-full bg-stone-200 dark:bg-stone-800 h-1.5 rounded-full overflow-hidden">
-            <div id="lb-transcode-bar" class="bg-stone-800 dark:bg-stone-200 h-full w-1/3 animate-pulse"></div>
+          <div class="w-full bg-stone-200 dark:bg-stone-800 h-2 rounded-full overflow-hidden">
+            <div id="lb-transcode-bar" class="bg-stone-800 dark:bg-stone-200 h-full transition-all duration-300" style="width: 0%"></div>
           </div>
-          <span class="text-[10px] text-stone-400 block" id="lb-transcode-pct" data-i18n="video_transcoding">Обработка через FFmpeg...</span>
+          <span class="text-[11px] text-stone-500 dark:text-stone-400 block" id="lb-transcode-pct" data-i18n="video_transcoding">Обработка через FFmpeg...</span>
+          <button type="button" id="lb-btn-cancel-transcode" onclick="cancelCurrentLightboxTranscode()" class="hidden text-[10px] uppercase tracking-wider text-red-600 dark:text-red-400 hover:underline transition" data-i18n="btn_cancel_transcode">Отменить транскодирование</button>
         </div>
         <button type="button" id="lb-btn-watch-original" onclick="switchVideoPlaybackMode('original')" class="hidden text-[11px] uppercase tracking-wider text-stone-500 hover:text-stone-900 dark:hover:text-stone-100 underline transition" data-i18n="video_watch_original_btn">Смотреть оригинал</button>
       </div>
@@ -917,9 +947,105 @@
                 </div>
               </div>
 
-              <!-- Пакетное создание кэша видео -->
-              <div id="video-pregen-card" class="bg-white dark:bg-[#161616] border border-stone-200 dark:border-stone-800 p-3.5 space-y-3">
+              <!-- Пакетное создание кэша видео и настройки транскодирования -->
+              <div id="video-pregen-card" class="bg-white dark:bg-[#161616] border border-stone-200 dark:border-stone-800 p-3.5 space-y-4">
                 <div class="text-xs font-semibold uppercase tracking-wider text-stone-600 dark:text-stone-400" data-i18n="maintenance_video_section">Кэш видео (.mp4 H.264)</div>
+
+                <!-- Активные задачи транскодирования (ручные и в очереди) -->
+                <div id="active-transcodes-panel" class="hidden bg-stone-50 dark:bg-[#1e1e1e] border border-stone-200 dark:border-stone-700 p-3 space-y-2">
+                  <div class="text-[10px] font-semibold uppercase tracking-wider text-stone-500 flex items-center justify-between">
+                    <span data-i18n="active_transcodes_title">Активные задачи транскодирования</span>
+                    <span id="active-transcodes-count" class="text-stone-700 dark:text-stone-200"></span>
+                  </div>
+                  <div id="active-transcodes-list" class="space-y-2"></div>
+                </div>
+
+                <!-- Параметры кодирования видео (CRF, макс. битрейт, пресет) -->
+                <div class="border-b border-stone-200 dark:border-stone-800 pb-3.5 space-y-3">
+                  <div class="flex items-center gap-1.5">
+                    <span class="text-xs font-semibold uppercase tracking-wider text-stone-600 dark:text-stone-400" data-i18n="video_encode_settings_title">Параметры кодирования (FFmpeg H.264)</span>
+                    <span class="pixie-tip">
+                      <button type="button" class="pixie-tip-btn" aria-label="Info" onclick="togglePixieTip(event, this)">i</button>
+                      <span class="pixie-tip-box" data-i18n="tip_video_encode">CRF (18–32): чем выше число, тем меньше размер файла (23 — баланс, 26–28 — сильное сжатие). Макс. битрейт ограничивает пиковый поток (Мбит/с). Пресет: slow сжимает компактнее, но кодирует дольше.</span>
+                    </span>
+                  </div>
+
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                    <div class="space-y-1">
+                      <label for="opt-video-encode-preset" class="block text-[10px] uppercase tracking-wider text-stone-500" data-i18n="video_preset_label">Пресет скорости / сжатия</label>
+                      <select id="opt-video-encode-preset" class="w-full border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#121212] px-3 py-2 text-xs">
+                        <option value="veryfast" data-i18n="video_preset_veryfast">veryfast (быстро, файл крупнее)</option>
+                        <option value="fast" data-i18n="video_preset_fast">fast (баланс, по умолчанию)</option>
+                        <option value="medium" data-i18n="video_preset_medium">medium (меньше размер, дольше)</option>
+                        <option value="slow" data-i18n="video_preset_slow">slow (макс. сжатие, медленно)</option>
+                      </select>
+                    </div>
+                    <div class="space-y-1">
+                      <label for="opt-video-deinterlace" class="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-stone-500">
+                        <span data-i18n="video_deint_label">Деинтерлейсинг (убрать гребёнку)</span>
+                        <span class="pixie-tip">
+                          <button type="button" class="pixie-tip-btn" aria-label="Info" onclick="togglePixieTip(event, this)">i</button>
+                          <span class="pixie-tip-box" data-i18n="tip_video_deint">Объединяет два чересстрочных поля (фильтр bwdif) перед масштабированием, убирая «гребёнку» на DVD-дисках. Можно также включать отдельно для каждого диска в плеере.</span>
+                        </span>
+                      </label>
+                      <select id="opt-video-deinterlace" onchange="saveVideoDeinterlaceSetting()" class="w-full border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#121212] px-3 py-2 text-xs">
+                        <option value="auto" data-i18n="video_deint_auto">Авто (только чересстрочные кадры)</option>
+                        <option value="dvd_always" data-i18n="video_deint_dvd">Всегда для DVD / VOB / ISO (и авто для остальных)</option>
+                        <option value="always" data-i18n="video_deint_always">Всегда для всех видео</option>
+                        <option value="off" data-i18n="video_deint_off">Выключено</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                    <div class="p-2.5 bg-stone-50 dark:bg-[#1e1e1e] border border-stone-200 dark:border-stone-800 space-y-1.5">
+                      <div class="text-[10px] font-semibold uppercase tracking-wider text-stone-600 dark:text-stone-300">1080p (Full HD)</div>
+                      <div class="grid grid-cols-2 gap-2">
+                        <div>
+                          <label for="opt-video-crf-1080p" class="block text-[10px] text-stone-500">CRF (23)</label>
+                          <input id="opt-video-crf-1080p" type="number" min="18" max="32" step="1" class="w-full border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#121212] px-2 py-1.5 text-xs" />
+                        </div>
+                        <div>
+                          <label for="opt-video-maxrate-1080p" class="block text-[10px] text-stone-500" data-i18n="video_maxrate_unit_1080">Мбит/с (8)</label>
+                          <input id="opt-video-maxrate-1080p" type="number" min="1" max="25" step="0.5" class="w-full border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#121212] px-2 py-1.5 text-xs" />
+                        </div>
+                      </div>
+                    </div>
+                    <div class="p-2.5 bg-stone-50 dark:bg-[#1e1e1e] border border-stone-200 dark:border-stone-800 space-y-1.5">
+                      <div class="text-[10px] font-semibold uppercase tracking-wider text-stone-600 dark:text-stone-300">720p (HD)</div>
+                      <div class="grid grid-cols-2 gap-2">
+                        <div>
+                          <label for="opt-video-crf-720p" class="block text-[10px] text-stone-500">CRF (24)</label>
+                          <input id="opt-video-crf-720p" type="number" min="18" max="32" step="1" class="w-full border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#121212] px-2 py-1.5 text-xs" />
+                        </div>
+                        <div>
+                          <label for="opt-video-maxrate-720p" class="block text-[10px] text-stone-500" data-i18n="video_maxrate_unit_720">Мбит/с (4)</label>
+                          <input id="opt-video-maxrate-720p" type="number" min="0.5" max="15" step="0.5" class="w-full border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#121212] px-2 py-1.5 text-xs" />
+                        </div>
+                      </div>
+                    </div>
+                    <div class="p-2.5 bg-stone-50 dark:bg-[#1e1e1e] border border-stone-200 dark:border-stone-800 space-y-1.5">
+                      <div class="text-[10px] font-semibold uppercase tracking-wider text-stone-600 dark:text-stone-300">480p (SD)</div>
+                      <div class="grid grid-cols-2 gap-2">
+                        <div>
+                          <label for="opt-video-crf-480p" class="block text-[10px] text-stone-500">CRF (25)</label>
+                          <input id="opt-video-crf-480p" type="number" min="18" max="32" step="1" class="w-full border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#121212] px-2 py-1.5 text-xs" />
+                        </div>
+                        <div>
+                          <label for="opt-video-maxrate-480p" class="block text-[10px] text-stone-500" data-i18n="video_maxrate_unit_480">Мбит/с (1.8)</label>
+                          <input id="opt-video-maxrate-480p" type="number" min="0.3" max="8" step="0.1" class="w-full border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#121212] px-2 py-1.5 text-xs" />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="flex flex-wrap items-center gap-3">
+                    <button type="button" onclick="saveVideoEncodeSettings()" class="bg-stone-900 hover:bg-black dark:bg-stone-100 dark:hover:bg-white dark:text-stone-900 text-white px-4 py-2 text-xs uppercase transition" data-i18n="btn_apply">Применить</button>
+                    <span id="video-encode-saved-msg" class="text-xs text-green-600 hidden" data-i18n="msg_saved">✓ Сохранено</span>
+                  </div>
+                </div>
+
+                <!-- Пакетная предгенерация кэша видео -->
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                   <div class="space-y-1">
                     <label for="opt-video-pregen-res" class="block text-[10px] uppercase tracking-wider text-stone-500" data-i18n="video_pregen_res_label">Разрешение кэша</label>
@@ -932,12 +1058,16 @@
                   <div class="space-y-1">
                     <label for="opt-video-pregen-scope" class="block text-[10px] uppercase tracking-wider text-stone-500" data-i18n="video_pregen_scope_label">Какие видео обрабатывать</label>
                     <select id="opt-video-pregen-scope" class="w-full border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#121212] px-3 py-2 text-xs">
-                      <option value="unsupported" data-i18n="video_scope_unsupported">Только неподдерживаемые (MKV, AVI, MTS...)</option>
+                      <option value="unsupported" data-i18n="video_scope_unsupported">Только неподдерживаемые (MKV, AVI, MTS, DVD, ISO...)</option>
                       <option value="unsupported_and_highres" data-i18n="video_scope_highres">Неподдерживаемые + выше разрешения (4K / 2K)</option>
                       <option value="all" data-i18n="video_scope_all">Все видеофайлы (включая все MP4 / MOV)</option>
                     </select>
                   </div>
                 </div>
+                <label class="inline-flex items-center gap-2 text-xs text-stone-600 dark:text-stone-300 cursor-pointer select-none">
+                  <input type="checkbox" id="opt-video-pregen-force" class="accent-stone-900 dark:accent-stone-100 w-3.5 h-3.5" />
+                  <span data-i18n="video_pregen_force_label">Пересоздать существующий кэш (для применения нового разрешения, CRF или деинтерлейсинга)</span>
+                </label>
                 <div class="flex flex-wrap items-center gap-3 pt-1">
                   <div class="inline-flex items-center gap-1.5">
                     <button type="button" onclick="openCacheLibraryModal('create_video')" id="video-pregen-action-btn" class="inline-flex items-center gap-2 bg-stone-900 hover:bg-black dark:bg-stone-100 dark:hover:bg-white dark:text-stone-900 text-white px-4 py-2.5 text-xs tracking-[0.15em] uppercase transition">
@@ -946,7 +1076,7 @@
                     </button>
                     <span class="pixie-tip">
                       <button type="button" class="pixie-tip-btn" aria-label="Info" onclick="togglePixieTip(event, this)">i</button>
-                      <span class="pixie-tip-box" data-i18n="tip_video_pregen">Заранее перекодирует видео в сжатый веб-кэш выбранного разрешения (1080p/720p/480p). Ролики, у которых уже есть кэш в любом разрешении, пропускаются.</span>
+                      <span class="pixie-tip-box" data-i18n="tip_video_pregen">Заранее перекодирует видео (включая DVD, AVCHD, ISO) в сжатый веб-кэш. Для объединённых фильмов с готовой веб-версией кэш не дублируется; при достижении лимита ГБ задача корректно остановится без удаления готовых файлов.</span>
                     </span>
                   </div>
                   <button type="button" onclick="cancelVideoPregenerate()" id="video-pregen-cancel-btn" class="hidden inline-flex items-center gap-2 bg-red-600 hover:bg-red-700 text-white px-4 py-2.5 text-xs tracking-[0.15em] uppercase transition">
@@ -958,6 +1088,7 @@
                 <div id="video-pregen-bar-wrap" class="hidden w-full bg-stone-200 dark:bg-stone-800 h-2 overflow-hidden">
                   <div id="video-pregen-bar" class="bg-stone-800 dark:bg-stone-200 h-full transition-all duration-300" style="width: 0%"></div>
                 </div>
+                <div id="video-pregen-warnings" class="hidden text-[11px] bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 text-amber-900 dark:text-amber-200 p-2.5 space-y-1"></div>
               </div>
             </div>
 
@@ -1529,7 +1660,55 @@
         video_quality_delete_cache: 'Удалить кэш ролика',
         video_watch_original_btn: 'Смотреть оригинал',
         video_manual_transcode_title: 'Создание сжатого кэша видео',
-        video_manual_transcode_desc: 'Перекодирование снизит разрешение и битрейт ролика для быстрой загрузки по сети без буферизации.'
+        video_manual_transcode_desc: 'Перекодирование снизит разрешение и битрейт ролика для быстрой загрузки по сети без буферизации.',
+        video_deint_checkbox: 'Деинтерлейсинг (убрать гребёнку)',
+        video_deint_label: 'Деинтерлейсинг (убрать гребёнку)',
+        tip_video_deint: 'Объединяет два чересстрочных поля (фильтр bwdif) перед масштабированием, убирая «гребёнку» на DVD-дисках. Можно также включать отдельно для каждого диска в плеере.',
+        video_deint_auto: 'Авто (только чересстрочные кадры)',
+        video_deint_dvd: 'Всегда для DVD / VOB / ISO (и авто для остальных)',
+        video_deint_always: 'Всегда для всех видео',
+        video_deint_off: 'Выключено',
+        video_encode_settings_title: 'Параметры кодирования (FFmpeg H.264)',
+        tip_video_encode: 'CRF (18–32): чем выше число, тем меньше размер файла (23 — баланс, 26–28 — сильное сжатие). Макс. битрейт ограничивает пиковый поток (Мбит/с). Пресет: slow сжимает компактнее, но кодирует дольше.',
+        video_preset_label: 'Пресет скорости / сжатия',
+        video_preset_veryfast: 'veryfast (быстро, файл крупнее)',
+        video_preset_fast: 'fast (баланс, по умолчанию)',
+        video_preset_medium: 'medium (меньше размер, дольше)',
+        video_preset_slow: 'slow (макс. сжатие, медленно)',
+        video_maxrate_unit_1080: 'Мбит/с (8)',
+        video_maxrate_unit_720: 'Мбит/с (4)',
+        video_maxrate_unit_480: 'Мбит/с (1.8)',
+        video_pregen_force_label: 'Пересоздать существующий кэш (для применения нового разрешения, CRF или деинтерлейсинга)',
+        active_transcodes_title: 'Активные задачи транскодирования',
+        btn_cancel_transcode: 'Отменить транскодирование',
+        status_queued: 'В очереди…',
+        eta_remaining: 'Осталось',
+        eta_estimating: 'Оценка времени…',
+        eta_h: 'ч',
+        eta_m: 'мин',
+        eta_s: 'сек',
+        video_limit_reached_warn: 'Достигнут лимит кэша видео — задача остановлена, чтобы не удалять уже перекодированные файлы. Увеличьте лимит или укажите 0 (безлимит).',
+        video_failed_summary: 'Ошибки при перекодировании:',
+        btn_merge_videos: 'Объединить видео',
+        merge_title_placeholder: 'Название фильма...',
+        merge_primary_auto: 'Исходник кэша: Авто (лучший)',
+        btn_merge_confirm: 'Объединить',
+        merge_selected_count: 'Выбрано',
+        merge_min_two: 'Выберите минимум 2 видео (или альбома с видео) для объединения.',
+        video_group_versions_title: 'Версии фильма',
+        video_group_cache_title: 'Веб-кэш активной версии',
+        video_group_deint_title: 'Деинтерлейсинг (гребёнка)',
+        video_group_deint_enable: 'Включить для этого диска',
+        video_group_deint_disable: 'Выключить для этого диска',
+        video_group_rebuild_deint: 'Перекодировать с деинтерлейсингом',
+        video_group_manage_title: 'Управление группой',
+        video_group_set_primary: 'Сделать основным исходником кэша',
+        video_group_rename: 'Переименовать группу',
+        video_group_ungroup: 'Разъединить версии',
+        video_group_confirm_ungroup: 'Разъединить эту группу видео? Файлы на диске не будут затронуты.',
+        video_group_rename_prompt: 'Новое название фильма:',
+        video_interlaced_badge: 'Чересстрочное (Interlaced)',
+        video_primary_badge: 'Основной'
       },
       en: {
         login_subtitle: 'Client Gallery Login',
@@ -1813,7 +1992,55 @@
         video_quality_delete_cache: 'Delete Video Cache',
         video_watch_original_btn: 'Watch Original',
         video_manual_transcode_title: 'Create Compressed Video Cache',
-        video_manual_transcode_desc: 'Transcoding will reduce resolution and bitrate for smooth network streaming without buffering.'
+        video_manual_transcode_desc: 'Transcoding will reduce resolution and bitrate for smooth network streaming without buffering.',
+        video_deint_checkbox: 'Deinterlace (remove combing)',
+        video_deint_label: 'Deinterlacing (remove combing)',
+        tip_video_deint: 'Combines interlaced fields (bwdif filter) before scaling to remove combing artifacts on interlaced DVDs. Can also be toggled per disc in the player.',
+        video_deint_auto: 'Auto (interlaced frames only)',
+        video_deint_dvd: 'Always for DVD / VOB / ISO (auto for others)',
+        video_deint_always: 'Always for all videos',
+        video_deint_off: 'Off',
+        video_encode_settings_title: 'Video Encoding Settings (FFmpeg H.264)',
+        tip_video_encode: 'CRF (18–32): higher values produce smaller files (23 = balanced, 26–28 = compact). Max bitrate caps peak stream rate (Mbps). Slower presets compress better at the cost of speed.',
+        video_preset_label: 'Speed / Compression Preset',
+        video_preset_veryfast: 'veryfast (fastest, larger file)',
+        video_preset_fast: 'fast (balanced, default)',
+        video_preset_medium: 'medium (smaller file, slower)',
+        video_preset_slow: 'slow (best compression, slowest)',
+        video_maxrate_unit_1080: 'Mbps (8)',
+        video_maxrate_unit_720: 'Mbps (4)',
+        video_maxrate_unit_480: 'Mbps (1.8)',
+        video_pregen_force_label: 'Rebuild existing cache (apply new resolution, CRF, or deinterlacing)',
+        active_transcodes_title: 'Active Transcoding Tasks',
+        btn_cancel_transcode: 'Cancel transcoding',
+        status_queued: 'Queued…',
+        eta_remaining: 'ETA',
+        eta_estimating: 'Estimating…',
+        eta_h: 'h',
+        eta_m: 'm',
+        eta_s: 's',
+        video_limit_reached_warn: 'Video cache limit reached — stopped cleanly to avoid deleting freshly transcoded files. Increase the limit or set 0 for unlimited.',
+        video_failed_summary: 'Transcoding errors:',
+        btn_merge_videos: 'Merge Videos',
+        merge_title_placeholder: 'Movie title...',
+        merge_primary_auto: 'Cache source: Auto (best)',
+        btn_merge_confirm: 'Merge',
+        merge_selected_count: 'Selected',
+        merge_min_two: 'Select at least 2 videos (or video albums) to merge.',
+        video_group_versions_title: 'Movie Versions',
+        video_group_cache_title: 'Web Cache (Active Version)',
+        video_group_deint_title: 'Deinterlacing (Combing)',
+        video_group_deint_enable: 'Enable for this disc',
+        video_group_deint_disable: 'Disable for this disc',
+        video_group_rebuild_deint: 'Rebuild with Deinterlacing',
+        video_group_manage_title: 'Group Management',
+        video_group_set_primary: 'Set as Primary Cache Source',
+        video_group_rename: 'Rename Group',
+        video_group_ungroup: 'Ungroup Versions',
+        video_group_confirm_ungroup: 'Ungroup these video versions? Files on disk will not be modified.',
+        video_group_rename_prompt: 'New movie title:',
+        video_interlaced_badge: 'Interlaced',
+        video_primary_badge: 'Primary'
       }
     };
 
@@ -2599,9 +2826,95 @@
       updateLibraryTotalsSummary();
     }
 
+    let homeMergeMode = false;
+    let selectedHomeMergeAlbums = new Set();
+
+    function updateHomeMergeUI() {
+      const isAdmin = currentUser && currentUser.role === 'admin';
+      const toggleBtn = document.getElementById('home-merge-toggle-btn');
+      const bar = document.getElementById('home-merge-bar');
+      const countEl = document.getElementById('home-merge-count');
+      const confirmBtn = document.getElementById('home-merge-confirm-btn');
+      const titleEl = document.getElementById('home-merge-title');
+
+      let videoAlbumsCount = 0;
+      for (const y of (allYears || [])) {
+        for (const a of (y.albums || [])) {
+          if ((a.video_count || 0) > 0) videoAlbumsCount++;
+        }
+      }
+      if (toggleBtn) {
+        toggleBtn.classList.toggle('hidden', !(isAdmin && videoAlbumsCount >= 2));
+        toggleBtn.classList.toggle('bg-stone-900', homeMergeMode);
+        toggleBtn.classList.toggle('text-white', homeMergeMode);
+        toggleBtn.classList.toggle('dark:bg-stone-100', homeMergeMode);
+        toggleBtn.classList.toggle('dark:text-stone-900', homeMergeMode);
+      }
+      if (bar) bar.classList.toggle('hidden', !homeMergeMode);
+      if (countEl) countEl.textContent = `${t('merge_selected_count')}: ${selectedHomeMergeAlbums.size}`;
+      if (confirmBtn) confirmBtn.disabled = selectedHomeMergeAlbums.size < 2;
+      if (titleEl && homeMergeMode && selectedHomeMergeAlbums.size >= 2 && !titleEl.value.trim()) {
+        const paths = Array.from(selectedHomeMergeAlbums).filter(p => p && p !== '__root__');
+        if (paths.length >= 2) {
+          const split = paths.map(p => p.split('/'));
+          const common = [];
+          const minLen = Math.min(...split.map(s => s.length));
+          for (let i = 0; i < minLen; i++) {
+            const seg = split[0][i];
+            if (split.every(s => s[i] === seg)) common.push(seg);
+            else break;
+          }
+          if (common.length > 0) titleEl.value = common[common.length - 1];
+        }
+      }
+    }
+
+    function toggleHomeMergeMode(forceState = null) {
+      homeMergeMode = forceState !== null ? !!forceState : !homeMergeMode;
+      selectedHomeMergeAlbums.clear();
+      const titleEl = document.getElementById('home-merge-title');
+      if (titleEl) titleEl.value = '';
+      updateHomeMergeUI();
+      renderYears(currentYearFilter);
+    }
+
+    function toggleHomeMergeAlbum(encodedPath) {
+      const p = decodeURIComponent(encodedPath);
+      if (selectedHomeMergeAlbums.has(p)) selectedHomeMergeAlbums.delete(p);
+      else selectedHomeMergeAlbums.add(p);
+      updateHomeMergeUI();
+      renderYears(currentYearFilter);
+    }
+
+    async function confirmHomeMerge() {
+      if (selectedHomeMergeAlbums.size < 2) {
+        alert(t('merge_min_two'));
+        return;
+      }
+      const titleEl = document.getElementById('home-merge-title');
+      const title = titleEl ? titleEl.value.trim() : '';
+      const res = await fetch('/api/video/groups', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          lib: currentLibraryId,
+          title,
+          album_paths: Array.from(selectedHomeMergeAlbums)
+        })
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        alert(err.detail || 'Error');
+        return;
+      }
+      toggleHomeMergeMode(false);
+      await loadStructure();
+    }
+
     function renderYears(selectedYear) {
       const container = document.getElementById('years-container');
       const filtered = getFilteredYears(selectedYear);
+      updateHomeMergeUI();
       if (!filtered.length) {
         container.innerHTML = `<p class="text-center text-stone-400 tracking-widest uppercase text-sm py-20">${showOnlyFavorites ? t('no_fav_albums') : t('no_albums')}</p>`;
         updateLibraryTotalsSummary();
@@ -2627,12 +2940,19 @@
               } else if (currentMediaTypeFilter === 'video') {
                 countText = `${counts.videos} ${t('videos_count')}`;
               }
+              const encAlb = safeEncodeURI(album.path);
+              const canMergeAlb = homeMergeMode && (album.video_count || 0) > 0;
+              const isSelectedAlb = canMergeAlb && selectedHomeMergeAlbums.has(album.path);
+              const clickAction = canMergeAlb ? `toggleHomeMergeAlbum('${encAlb}')` : `openAlbum('${encAlb}')`;
 
               return `
-              <div onclick="openAlbum('${safeEncodeURI(album.path)}')" class="home-album-card group cursor-pointer" data-search="${album.path}" title="${album.path}">
+              <div onclick="${clickAction}" class="home-album-card group cursor-pointer ${isSelectedAlb ? 'ring-2 ring-stone-900 dark:ring-stone-100 p-1 -m-1 rounded-xs' : ''} ${homeMergeMode && !canMergeAlb ? 'opacity-40' : ''}" data-search="${album.path}" title="${album.path}">
                 <div class="relative aspect-[4/3] w-full overflow-hidden bg-stone-200 dark:bg-stone-800 mb-2">
                   <img src="${album.cover}" loading="lazy" decoding="async" alt="${album.name}" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700 ease-out" />
                   <div class="absolute inset-0 bg-sky-500/0 group-hover:bg-sky-500/25 transition-colors duration-300 pointer-events-none"></div>
+                  ${canMergeAlb ? `
+                    <div class="absolute top-2 right-2 z-20 w-6 h-6 rounded border-2 flex items-center justify-center text-xs font-bold shadow ${isSelectedAlb ? 'bg-stone-900 dark:bg-stone-100 text-white dark:text-stone-900 border-stone-900 dark:border-stone-100' : 'bg-white/90 dark:bg-black/75 text-transparent border-stone-400'}">✓</div>
+                  ` : ''}
                   ${counts.videos ? `
                     <div class="absolute top-2 left-2 z-10 flex items-center gap-1 px-1.5 py-0.5 rounded bg-black/60 backdrop-blur-xs text-white text-[10px] font-medium tracking-wider pointer-events-none">
                       <svg class="w-2.5 h-2.5 fill-current" viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
@@ -2786,6 +3106,10 @@
     }
 
     async function openAlbum(rawPath, updateHash = true) {
+      albumMergeMode = false;
+      selectedAlbumMergeKeys.clear();
+      homeMergeMode = false;
+      selectedHomeMergeAlbums.clear();
       const cleanPath = decodeURIComponent(rawPath).replace(/^\/+/, '');
       currentAlbumPath = cleanPath;
       currentAlbumPathEncoded = encodeURIComponent(cleanPath);
@@ -2995,6 +3319,108 @@
       return `${Math.min(w, h)}p`;
     }
 
+    let albumMergeMode = false;
+    let selectedAlbumMergeKeys = new Set(); // stores p.group_id (if grouped) or p.path
+
+    function updateAlbumMergeUI() {
+      const isAdmin = currentUser && currentUser.role === 'admin';
+      const videoItems = currentPhotos.filter(p => p.media_type === 'video');
+      const toggleBtn = document.getElementById('album-merge-toggle-btn');
+      const bar = document.getElementById('album-merge-bar');
+      const countEl = document.getElementById('album-merge-count');
+      const confirmBtn = document.getElementById('album-merge-confirm-btn');
+      const titleEl = document.getElementById('album-merge-title');
+      const primEl = document.getElementById('album-merge-primary');
+
+      if (toggleBtn) {
+        toggleBtn.classList.toggle('hidden', !(isAdmin && videoItems.length >= 2));
+        toggleBtn.classList.toggle('bg-stone-900', albumMergeMode);
+        toggleBtn.classList.toggle('text-white', albumMergeMode);
+        toggleBtn.classList.toggle('dark:bg-stone-100', albumMergeMode);
+        toggleBtn.classList.toggle('dark:text-stone-900', albumMergeMode);
+      }
+      if (bar) bar.classList.toggle('hidden', !albumMergeMode);
+
+      // Expand selected items to individual video paths for primary dropdown
+      const selectedObjects = [];
+      for (const key of selectedAlbumMergeKeys) {
+        const found = currentPhotos.find(p => (p.is_video_group ? p.group_id : p.path) === key);
+        if (!found) continue;
+        if (found.is_video_group && Array.isArray(found.versions)) {
+          found.versions.forEach(v => selectedObjects.push(v));
+        } else {
+          selectedObjects.push(found);
+        }
+      }
+
+      if (countEl) countEl.textContent = `${t('merge_selected_count')}: ${selectedObjects.length}`;
+      if (confirmBtn) confirmBtn.disabled = selectedObjects.length < 2;
+
+      if (titleEl && albumMergeMode && selectedObjects.length >= 1 && !titleEl.value.trim()) {
+        const firstName = (selectedObjects[0].name || '').replace(/\.[^.]+$/, '').replace(/\s*\[(DVD|Blu-ray)\]$/i, '');
+        titleEl.value = firstName;
+      }
+
+      if (primEl && albumMergeMode) {
+        const prevVal = primEl.value;
+        let opts = `<option value="">${t('merge_primary_auto')}</option>`;
+        selectedObjects.forEach(v => {
+          const lbl = v.version_label ? `${v.name} (${v.version_label})` : v.name;
+          opts += `<option value="${v.path.replace(/"/g, '&quot;')}">${lbl}</option>`;
+        });
+        primEl.innerHTML = opts;
+        if (prevVal && selectedObjects.some(v => v.path === prevVal)) {
+          primEl.value = prevVal;
+        }
+      }
+    }
+
+    function toggleAlbumMergeMode(forceState = null) {
+      albumMergeMode = forceState !== null ? !!forceState : !albumMergeMode;
+      selectedAlbumMergeKeys.clear();
+      const titleEl = document.getElementById('album-merge-title');
+      if (titleEl) titleEl.value = '';
+      updateAlbumMergeUI();
+      renderAlbumPhotos();
+    }
+
+    function toggleAlbumMergeItem(encodedKey) {
+      const k = decodeURIComponent(encodedKey);
+      if (selectedAlbumMergeKeys.has(k)) selectedAlbumMergeKeys.delete(k);
+      else selectedAlbumMergeKeys.add(k);
+      updateAlbumMergeUI();
+      renderAlbumPhotos();
+    }
+
+    async function confirmAlbumMerge() {
+      const keys = Array.from(selectedAlbumMergeKeys);
+      if (keys.length < 2) {
+        alert(t('merge_min_two'));
+        return;
+      }
+      const titleEl = document.getElementById('album-merge-title');
+      const primEl = document.getElementById('album-merge-primary');
+      const res = await fetch('/api/video/groups', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          lib: currentLibraryId,
+          host_album_path: currentAlbumPath,
+          title: titleEl ? titleEl.value.trim() : '',
+          items: keys,
+          primary_source_path: (primEl && primEl.value) ? primEl.value : null
+        })
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        alert(err.detail || 'Error');
+        return;
+      }
+      toggleAlbumMergeMode(false);
+      await openAlbum(currentAlbumPathEncoded, false);
+      await loadStructure();
+    }
+
     function renderAlbumPhotos() {
       const favPhotos = currentPhotos.filter(p => p.is_favorite);
       document.getElementById('fav-counter-badge').textContent = favPhotos.length;
@@ -3002,6 +3428,7 @@
       const tabFav = document.getElementById('tab-fav-photos');
       const favActionsBar = document.getElementById('fav-actions-bar');
       const favZipBtn = document.getElementById('album-fav-zip-btn');
+      updateAlbumMergeUI();
 
       let baseList = showOnlyFavorites ? favPhotos : currentPhotos;
       if (currentMediaTypeFilter === 'photo') {
@@ -3049,20 +3476,32 @@
 
       grid.innerHTML = displayedPhotos.map((p, idx) => {
         const encPath = safeEncodeURI(p.path);
+        const mergeKey = p.is_video_group ? p.group_id : p.path;
+        const encMergeKey = safeEncodeURI(mergeKey);
+        const canMergeItem = albumMergeMode && p.media_type === 'video';
+        const isSelectedMerge = canMergeItem && selectedAlbumMergeKeys.has(mergeKey);
+        const clickHandler = canMergeItem ? `toggleAlbumMergeItem('${encMergeKey}')` : `openLightbox(${idx})`;
+        const rightBadge = (p.is_video_group && Array.isArray(p.version_badges) && p.version_badges.length)
+          ? p.version_badges.join(' / ')
+          : getVideoResolutionBadge(p);
+
         return `
-        <div data-photo-path="${encPath}" onmouseenter="setHoveredPhotoPath('${encPath}')" onmouseleave="clearHoveredPhotoPath('${encPath}')" class="group relative overflow-hidden bg-stone-100 dark:bg-stone-800 flex items-center justify-center ${isCrop ? 'aspect-[4/3]' : 'justified-item'}">
+        <div data-photo-path="${encPath}" onmouseenter="setHoveredPhotoPath('${encPath}')" onmouseleave="clearHoveredPhotoPath('${encPath}')" class="group relative overflow-hidden bg-stone-100 dark:bg-stone-800 flex items-center justify-center ${isCrop ? 'aspect-[4/3]' : 'justified-item'} ${isSelectedMerge ? 'ring-2 ring-stone-900 dark:ring-stone-100' : ''} ${albumMergeMode && !canMergeItem ? 'opacity-35' : ''}">
           <img src="${p.thumb}" loading="lazy" decoding="async" alt="${p.name}" data-idx="${idx}" data-src="${p.thumb}"
                onload="onThumbLoaded(this, ${isCrop})"
                onerror="onThumbError(this)"
-               onclick="openLightbox(${idx})" class="${isCrop ? 'w-full h-full object-cover' : ''} block cursor-pointer group-hover:scale-105 transition-transform duration-700 ease-out" />
+               onclick="${clickHandler}" class="${isCrop ? 'w-full h-full object-cover' : ''} block cursor-pointer group-hover:scale-105 transition-transform duration-700 ease-out" />
+          ${canMergeItem ? `
+            <button type="button" onclick="event.stopPropagation(); toggleAlbumMergeItem('${encMergeKey}')" class="absolute top-2.5 left-2.5 z-20 w-6 h-6 rounded border-2 flex items-center justify-center text-xs font-bold shadow ${isSelectedMerge ? 'bg-stone-900 dark:bg-stone-100 text-white dark:text-stone-900 border-stone-900 dark:border-stone-100' : 'bg-white/90 dark:bg-black/75 text-transparent border-stone-400'}">✓</button>
+          ` : ''}
           ${p.media_type === 'video' ? `
             <div class="absolute bottom-2 left-2 z-10 flex items-center gap-1.5 px-2 py-0.5 rounded bg-black/75 backdrop-blur-xs text-white text-[11px] font-medium tracking-wider pointer-events-none">
               <svg class="w-3 h-3 fill-current" viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
               <span>${p.duration || 'VIDEO'}</span>
             </div>
-            ${getVideoResolutionBadge(p) ? `
+            ${rightBadge ? `
               <div class="absolute bottom-2 right-2 z-10 px-1.5 py-0.5 rounded bg-black/75 backdrop-blur-xs text-white text-[10px] font-medium tracking-wider pointer-events-none">
-                ${getVideoResolutionBadge(p)}
+                ${rightBadge}
               </div>
             ` : ''}
           ` : ''}
@@ -3077,9 +3516,11 @@
             <span class="text-[10px] mt-1.5 uppercase tracking-wider text-stone-400 font-medium">${t('thumb_retry')}</span>
           </div>
           <div class="absolute inset-0 bg-sky-500/0 group-hover:bg-sky-500/25 transition-colors duration-300 pointer-events-none"></div>
+          ${!albumMergeMode ? `
           <button data-fav-btn="${encPath}" onclick="toggleFavoriteByPath(event, '${encPath}')" title="${favBtnTitle}" class="absolute top-3 right-3 z-10 w-9 h-9 rounded-full bg-white/90 dark:bg-black/80 hover:bg-white shadow-sm flex items-center justify-center transition ${p.is_favorite ? 'text-red-500 opacity-100' : 'text-stone-600 dark:text-stone-300 opacity-80 sm:opacity-0 group-hover:opacity-100'}">
             ${p.is_favorite ? SVG_ICONS.heartActive : SVG_ICONS.heartOutline}
           </button>
+          ` : ''}
         </div>
       `;
       }).join('');
@@ -3224,6 +3665,65 @@
     let selectedTranscodeRes = localStorage.getItem('pixie_video_res') || '1080p';
     let currentVideoStatus = null;
     let currentVideoPlaybackMode = 'auto'; // 'original' | 'cache' | 'transcode'
+    let currentGroupVersionIdx = 0;
+
+    function formatEtaDuration(seconds) {
+      if (seconds === null || seconds === undefined || Number.isNaN(Number(seconds))) return '';
+      const s = Math.max(0, Math.round(Number(seconds)));
+      if (s < 60) return `~${s} ${t('eta_s')}`;
+      const h = Math.floor(s / 3600);
+      const m = Math.floor((s % 3600) / 60);
+      const remS = s % 60;
+      if (h > 0) return `~${h} ${t('eta_h')} ${m} ${t('eta_m')}`;
+      return `~${m} ${t('eta_m')}${remS > 0 ? ` ${remS} ${t('eta_s')}` : ''}`;
+    }
+
+    function getActiveVideoItem() {
+      const item = displayedPhotos[currentIndex];
+      if (!item) return null;
+      if (item.is_video_group && Array.isArray(item.versions) && item.versions.length > 0) {
+        const idx = Math.max(0, Math.min(item.versions.length - 1, currentGroupVersionIdx));
+        return item.versions[idx];
+      }
+      return item;
+    }
+
+    function syncLightboxDeintCheckbox(activeVer, statusData = null) {
+      const cb = document.getElementById('lb-transcode-deint');
+      if (!cb || !activeVer) return;
+      const eff = statusData ? statusData.effective_deinterlace : (activeVer.deinterlace_override || (activeVer.is_interlaced ? 'on' : 'auto'));
+      cb.checked = (eff === 'on' || Boolean(activeVer.is_interlaced));
+    }
+
+    function renderLightboxTranscodeProgress(data, resHint = null) {
+      const bar = document.getElementById('lb-transcode-bar');
+      const pctEl = document.getElementById('lb-transcode-pct');
+      const cancelBtn = document.getElementById('lb-btn-cancel-transcode');
+      const resLabel = ((data && data.processing_resolution) || resHint || selectedTranscodeRes || '1080p').toUpperCase();
+      if (data && data.status === 'queued') {
+        if (bar) {
+          bar.style.width = '15%';
+          bar.classList.add('animate-pulse');
+        }
+        if (pctEl) pctEl.textContent = `${t('status_queued')} (${resLabel})`;
+        if (cancelBtn) cancelBtn.classList.toggle('hidden', !data.transcode_id);
+        return;
+      }
+      const pVal = data && typeof data.progress === 'number' ? Math.max(0, Math.min(100, Math.round(data.progress))) : 0;
+      if (bar) {
+        bar.classList.toggle('animate-pulse', pVal === 0);
+        bar.style.width = `${Math.max(4, pVal)}%`;
+      }
+      const etaText = (data && data.eta_seconds !== null && data.eta_seconds !== undefined)
+        ? ` • ${t('eta_remaining')}: ${formatEtaDuration(data.eta_seconds)}`
+        : '';
+      if (pctEl) {
+        pctEl.textContent = pVal > 0
+          ? `${t('video_transcoding')} (${resLabel}) ${pVal}%${etaText}`
+          : `${t('video_transcoding')} (${resLabel})…`;
+      }
+      if (cancelBtn) cancelBtn.classList.toggle('hidden', !(data && data.transcode_id));
+    }
 
     function startPrebufferedVideoPlayback(video, streamUrl, posterUrl, resumeTime = 0) {
       hideVideoBufferOverlay();
@@ -3346,51 +3846,85 @@
 
     function updateVideoQualityBadge() {
       const item = displayedPhotos[currentIndex];
+      const activeVer = getActiveVideoItem();
       const lbl = document.getElementById('lb-video-quality-label');
-      if (!lbl || !item || item.media_type !== 'video') return;
+      if (!lbl || !item || !activeVer || item.media_type !== 'video') return;
+
+      const verPrefix = (item.is_video_group && activeVer.short_badge) ? `${activeVer.short_badge} • ` : '';
+
+      if (currentVideoStatus && currentVideoStatus.status === 'queued') {
+        const pRes = (currentVideoStatus.processing_resolution || selectedTranscodeRes || '1080p').toUpperCase();
+        lbl.textContent = `${t('status_queued').toUpperCase()} ${pRes}`;
+        return;
+      }
 
       if (currentVideoStatus && currentVideoStatus.status === 'processing') {
         const pRes = (currentVideoStatus.processing_resolution || selectedTranscodeRes || '1080p').toUpperCase();
-        lbl.textContent = `FFMPEG ${pRes}…`;
+        const pctPart = currentVideoStatus.progress > 0 ? ` ${currentVideoStatus.progress}%` : '…';
+        lbl.textContent = `FFMPEG ${pRes}${pctPart}`;
         return;
       }
 
       if (currentVideoPlaybackMode === 'cache' && currentVideoStatus && currentVideoStatus.transcoded && currentVideoStatus.cached_resolution) {
-        lbl.textContent = `${t('video_quality_cache').toUpperCase()} • ${currentVideoStatus.cached_resolution.toUpperCase()}`;
+        lbl.textContent = `${verPrefix}${t('video_quality_cache').toUpperCase()} • ${currentVideoStatus.cached_resolution.toUpperCase()}`;
         return;
       }
 
-      if (item.is_native_video && currentVideoPlaybackMode === 'original') {
-        const origRes = (item.video_info && item.video_info.resolution) ? ` (${item.video_info.resolution})` : '';
-        lbl.textContent = `${t('video_quality_original').toUpperCase()}${origRes}`;
+      if (activeVer.is_native_video && currentVideoPlaybackMode === 'original') {
+        const origRes = (activeVer.video_info && activeVer.video_info.resolution) ? ` (${activeVer.video_info.resolution})` : '';
+        lbl.textContent = `${verPrefix}${t('video_quality_original').toUpperCase()}${origRes}`;
         return;
       }
 
       if (currentVideoStatus && currentVideoStatus.transcoded && currentVideoStatus.cached_resolution) {
-        lbl.textContent = `${t('video_quality_cache').toUpperCase()} • ${currentVideoStatus.cached_resolution.toUpperCase()}`;
+        lbl.textContent = `${verPrefix}${t('video_quality_cache').toUpperCase()} • ${currentVideoStatus.cached_resolution.toUpperCase()}`;
       } else {
-        lbl.textContent = item.is_native_video ? t('video_quality_original').toUpperCase() : 'TRANSCODE';
+        lbl.textContent = activeVer.is_native_video ? `${verPrefix}${t('video_quality_original').toUpperCase()}` : `${verPrefix}TRANSCODE`;
       }
     }
 
     function renderVideoQualityMenu() {
       const item = displayedPhotos[currentIndex];
+      const activeVer = getActiveVideoItem();
       const menu = document.getElementById('lb-video-quality-menu');
-      if (!menu || !item || item.media_type !== 'video') return;
+      if (!menu || !item || !activeVer || item.media_type !== 'video') return;
 
       const st = currentVideoStatus || {
-        status: item.is_native_video ? 'ready' : 'needs_transcoding',
-        is_native: item.is_native_video,
-        transcoded: Boolean(item.cached_resolution),
-        cached_resolution: item.cached_resolution || null,
-        cached_size_str: ''
+        status: activeVer.is_native_video ? 'ready' : 'needs_transcoding',
+        is_native: activeVer.is_native_video,
+        transcoded: Boolean(activeVer.cached_resolution),
+        cached_resolution: activeVer.cached_resolution || null,
+        cached_size_str: '',
+        deinterlace_override: activeVer.deinterlace_override || null,
+        effective_deinterlace: 'auto',
+        is_interlaced: Boolean(activeVer.is_interlaced)
       };
 
       const rows = [];
 
-      if (item.is_native_video) {
+      // 1. All grouped movie versions (if merged group)
+      if (item.is_video_group && Array.isArray(item.versions) && item.versions.length > 1) {
+        rows.push(`<div class="px-3.5 py-1.5 text-[10px] font-semibold text-stone-400 tracking-wider border-b border-stone-200 dark:border-stone-800">${t('video_group_versions_title')} (${item.versions.length})</div>`);
+        item.versions.forEach((ver, vIdx) => {
+          const isAct = (vIdx === currentGroupVersionIdx);
+          const star = ver.is_primary_source ? '★ ' : '';
+          const cacheBadge = ver.cached_resolution ? ` [${ver.cached_resolution.toUpperCase()}]` : '';
+          const lbl = ver.version_label || ver.name;
+          rows.push(`
+            <button type="button" onclick="selectGroupVideoVersion(${vIdx})" class="w-full text-left px-3.5 py-2 flex items-center justify-between gap-2 hover:bg-stone-100 dark:hover:bg-stone-800 transition ${isAct ? 'font-semibold text-stone-900 dark:text-white bg-stone-50 dark:bg-stone-800/60' : 'text-stone-600 dark:text-stone-300'}">
+              <span class="truncate" title="${ver.name}">${star}${lbl}${cacheBadge}</span>
+              <span class="shrink-0">${isAct ? '✓' : ''}</span>
+            </button>
+          `);
+        });
+        rows.push(`<div class="border-t border-stone-200 dark:border-stone-700 my-1"></div>`);
+        rows.push(`<div class="px-3.5 py-1 text-[10px] font-semibold text-stone-400 tracking-wider">${t('video_group_cache_title')}</div>`);
+      }
+
+      // 2. Native original playback option for active version
+      if (activeVer.is_native_video) {
         const isOrigActive = currentVideoPlaybackMode === 'original';
-        const origRes = (item.video_info && item.video_info.resolution) ? ` (${item.video_info.resolution})` : '';
+        const origRes = (activeVer.video_info && activeVer.video_info.resolution) ? ` (${activeVer.video_info.resolution})` : '';
         rows.push(`
           <button type="button" onclick="switchVideoPlaybackMode('original')" class="w-full text-left px-3.5 py-2 flex items-center justify-between hover:bg-stone-100 dark:hover:bg-stone-800 transition ${isOrigActive ? 'font-semibold text-stone-900 dark:text-white bg-stone-50 dark:bg-stone-800/60' : 'text-stone-600 dark:text-stone-300'}">
             <span>${t('video_quality_original')}${origRes}</span>
@@ -3399,6 +3933,7 @@
         `);
       }
 
+      // 3. Cache profiles (1080p / 720p / 480p)
       const resolutions = [
         { key: '1080p', label: '1080p (Full HD)' },
         { key: '720p',  label: '720p (HD)' },
@@ -3408,7 +3943,7 @@
       resolutions.forEach(r => {
         const isThisCached = st.transcoded && st.cached_resolution === r.key;
         const isThisActive = isThisCached && currentVideoPlaybackMode === 'cache';
-        const isThisProcessing = st.status === 'processing' && st.processing_resolution === r.key;
+        const isThisBusy = (st.status === 'processing' || st.status === 'queued') && st.processing_resolution === r.key;
 
         if (isThisCached) {
           const sizeSuffix = st.cached_size_str ? ` • ${st.cached_size_str}` : '';
@@ -3422,14 +3957,35 @@
           const actionLabel = st.transcoded ? `${t('video_quality_rebuild_cache')} ${r.label}` : `${t('video_quality_create_cache')} ${r.label}`;
           rows.push(`
             <button type="button" onclick="triggerLightboxTranscodeWithRes('${r.key}')" class="w-full text-left px-3.5 py-2 flex items-center justify-between hover:bg-stone-100 dark:hover:bg-stone-800 transition text-stone-600 dark:text-stone-300">
-              <span>${isThisProcessing ? `⏳ ${r.label}…` : actionLabel}</span>
+              <span>${isThisBusy ? `⏳ ${r.label}…` : actionLabel}</span>
               <span class="text-[10px] opacity-60">FFMPEG</span>
             </button>
           `);
         }
       });
 
-      if (st.transcoded && st.status !== 'processing') {
+      // 4. Per-disc Deinterlacing section
+      if (!appSettings.lite_mode) {
+        const isDeintOn = (st.deinterlace_override === 'on' || st.effective_deinterlace === 'on');
+        rows.push(`<div class="border-t border-stone-200 dark:border-stone-700 my-1"></div>`);
+        rows.push(`<div class="px-3.5 py-1 text-[10px] font-semibold text-stone-400 tracking-wider">${t('video_group_deint_title')}</div>`);
+        rows.push(`
+          <button type="button" onclick="toggleActiveVideoDeinterlace('${isDeintOn ? 'off' : 'on'}')" class="w-full text-left px-3.5 py-2 flex items-center justify-between hover:bg-stone-100 dark:hover:bg-stone-800 transition text-stone-600 dark:text-stone-300">
+            <span>${isDeintOn ? t('video_group_deint_disable') : t('video_group_deint_enable')}</span>
+            <span>${isDeintOn ? 'ON' : 'OFF'}</span>
+          </button>
+        `);
+        if (st.transcoded && st.status !== 'processing' && st.status !== 'queued') {
+          rows.push(`
+            <button type="button" onclick="rebuildActiveVideoWithDeint()" class="w-full text-left px-3.5 py-2 flex items-center justify-between hover:bg-stone-100 dark:hover:bg-stone-800 transition text-stone-700 dark:text-stone-200">
+              <span>${t('video_group_rebuild_deint')} (${(st.cached_resolution || selectedTranscodeRes || '1080p').toUpperCase()})</span>
+              <span class="text-[10px] opacity-60">BWDIF</span>
+            </button>
+          `);
+        }
+      }
+
+      if (st.transcoded && st.status !== 'processing' && st.status !== 'queued') {
         rows.push(`
           <div class="border-t border-stone-200 dark:border-stone-700 my-1"></div>
           <button type="button" onclick="deleteCurrentVideoCache()" class="w-full text-left px-3.5 py-2 flex items-center justify-between text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 transition">
@@ -3439,32 +3995,164 @@
         `);
       }
 
+      // 5. Group management (Admin only)
+      if (item.is_video_group && currentUser && currentUser.role === 'admin') {
+        rows.push(`<div class="border-t border-stone-200 dark:border-stone-700 my-1"></div>`);
+        rows.push(`<div class="px-3.5 py-1 text-[10px] font-semibold text-stone-400 tracking-wider">${t('video_group_manage_title')}</div>`);
+        if (!activeVer.is_primary_source) {
+          rows.push(`
+            <button type="button" onclick="setActiveVersionAsPrimary()" class="w-full text-left px-3.5 py-2 flex items-center justify-between hover:bg-stone-100 dark:hover:bg-stone-800 transition text-stone-600 dark:text-stone-300">
+              <span>★ ${t('video_group_set_primary')}</span>
+            </button>
+          `);
+        }
+        rows.push(`
+          <button type="button" onclick="renameCurrentVideoGroup()" class="w-full text-left px-3.5 py-2 flex items-center justify-between hover:bg-stone-100 dark:hover:bg-stone-800 transition text-stone-600 dark:text-stone-300">
+            <span>${t('video_group_rename')}</span>
+          </button>
+          <button type="button" onclick="ungroupCurrentVideoGroup()" class="w-full text-left px-3.5 py-2 flex items-center justify-between text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 transition">
+            <span>${t('video_group_ungroup')}</span>
+          </button>
+        `);
+      }
+
       menu.innerHTML = rows.join('');
+    }
+
+    async function selectGroupVideoVersion(versionIdx) {
+      closeVideoQualityMenu();
+      const item = displayedPhotos[currentIndex];
+      if (!item || !item.is_video_group || !Array.isArray(item.versions)) return;
+      if (versionIdx < 0 || versionIdx >= item.versions.length) return;
+      const video = document.getElementById('lb-video');
+      const resumeTime = (video && !video.classList.contains('hidden') && Number.isFinite(video.currentTime)) ? video.currentTime : 0;
+      currentGroupVersionIdx = versionIdx;
+      await updateLightbox(true, resumeTime);
+    }
+
+    async function toggleActiveVideoDeinterlace(mode) {
+      closeVideoQualityMenu();
+      const activeVer = getActiveVideoItem();
+      if (!activeVer) return;
+      const res = await fetch(`/api/video/deinterlace/${encodeURIComponent(activeVer.path)}?lib=${encodeURIComponent(currentLibraryId)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode, lib: currentLibraryId })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        activeVer.deinterlace_override = data.deinterlace_override;
+        if (currentVideoStatus) {
+          currentVideoStatus.deinterlace_override = data.deinterlace_override;
+          currentVideoStatus.effective_deinterlace = data.effective_deinterlace;
+        }
+        syncLightboxDeintCheckbox(activeVer, currentVideoStatus);
+      }
+    }
+
+    async function rebuildActiveVideoWithDeint() {
+      closeVideoQualityMenu();
+      const activeVer = getActiveVideoItem();
+      if (!activeVer) return;
+      const targetRes = (currentVideoStatus && currentVideoStatus.cached_resolution) || selectedTranscodeRes || '1080p';
+      selectLightboxTranscodeRes(targetRes);
+      const cb = document.getElementById('lb-transcode-deint');
+      if (cb) cb.checked = true;
+      showLightboxTranscodePrompt(false, true);
+      await startCurrentTranscode(targetRes, { deinterlace: 'on', force: true, save_deinterlace: true });
+    }
+
+    async function setActiveVersionAsPrimary() {
+      closeVideoQualityMenu();
+      const item = displayedPhotos[currentIndex];
+      const activeVer = getActiveVideoItem();
+      if (!item || !item.is_video_group || !activeVer) return;
+      const res = await fetch(`/api/video/groups/${encodeURIComponent(item.group_id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ primary_source_path: activeVer.path })
+      });
+      if (res.ok) {
+        item.primary_source_path = activeVer.path;
+        item.versions.forEach(v => { v.is_primary_source = (v.path === activeVer.path); });
+        renderVideoQualityMenu();
+      }
+    }
+
+    async function renameCurrentVideoGroup() {
+      closeVideoQualityMenu();
+      const item = displayedPhotos[currentIndex];
+      if (!item || !item.is_video_group) return;
+      const newTitle = prompt(t('video_group_rename_prompt'), item.group_title || item.name);
+      if (!newTitle || !newTitle.trim()) return;
+      const res = await fetch(`/api/video/groups/${encodeURIComponent(item.group_id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: newTitle.trim() })
+      });
+      if (res.ok) {
+        item.name = newTitle.trim();
+        item.group_title = newTitle.trim();
+        document.getElementById('lb-filename').textContent = item.name;
+        renderAlbumPhotos();
+      }
+    }
+
+    async function ungroupCurrentVideoGroup() {
+      closeVideoQualityMenu();
+      const item = displayedPhotos[currentIndex];
+      if (!item || !item.is_video_group) return;
+      if (!confirm(t('video_group_confirm_ungroup'))) return;
+      const res = await fetch(`/api/video/groups/${encodeURIComponent(item.group_id)}`, {
+        method: 'DELETE'
+      });
+      if (res.ok) {
+        closeLightbox();
+        await loadStructure();
+        await openAlbum(currentAlbumPathEncoded, false);
+      }
+    }
+
+    async function cancelCurrentLightboxTranscode() {
+      const tid = currentVideoStatus && currentVideoStatus.transcode_id;
+      if (!tid) return;
+      await fetch(`/api/video/transcode/cancel/${encodeURIComponent(tid)}`, { method: 'POST' });
+      if (transcodePollTimer) {
+        clearInterval(transcodePollTimer);
+        transcodePollTimer = null;
+      }
+      const activeVer = getActiveVideoItem();
+      if (activeVer) {
+        currentVideoStatus = Object.assign({}, currentVideoStatus, { status: activeVer.is_native_video ? 'ready' : 'needs_transcoding', transcode_id: null, progress: 0, eta_seconds: null });
+        showLightboxTranscodePrompt(false, activeVer.is_native_video);
+        updateVideoQualityBadge();
+      }
     }
 
     function switchVideoPlaybackMode(mode) {
       closeVideoQualityMenu();
       const item = displayedPhotos[currentIndex];
-      if (!item || item.media_type !== 'video') return;
+      const activeVer = getActiveVideoItem();
+      if (!item || !activeVer || item.media_type !== 'video') return;
       const video = document.getElementById('lb-video');
       const wrap = document.getElementById('lb-transcode-wrap');
       const resumeTime = (video && !video.classList.contains('hidden') && Number.isFinite(video.currentTime)) ? video.currentTime : 0;
 
-      if (mode === 'original' && item.is_native_video) {
+      if (mode === 'original' && activeVer.is_native_video) {
         if (transcodePollTimer) {
           clearInterval(transcodePollTimer);
           transcodePollTimer = null;
         }
         currentVideoPlaybackMode = 'original';
         if (wrap) wrap.classList.add('hidden');
-        const sep = item.stream_url.includes('?') ? '&' : '?';
-        startPrebufferedVideoPlayback(video, `${item.stream_url}${sep}mode=original&_t=${Date.now()}`, item.preview, resumeTime);
+        const sep = activeVer.stream_url.includes('?') ? '&' : '?';
+        startPrebufferedVideoPlayback(video, `${activeVer.stream_url}${sep}mode=original&_t=${Date.now()}`, activeVer.preview, resumeTime);
         updateVideoQualityBadge();
       } else if (mode === 'cache' && currentVideoStatus && currentVideoStatus.transcoded) {
         currentVideoPlaybackMode = 'cache';
         if (wrap) wrap.classList.add('hidden');
-        const sep = item.stream_url.includes('?') ? '&' : '?';
-        startPrebufferedVideoPlayback(video, `${item.stream_url}${sep}mode=cache&_t=${Date.now()}`, item.preview, resumeTime);
+        const sep = activeVer.stream_url.includes('?') ? '&' : '?';
+        startPrebufferedVideoPlayback(video, `${activeVer.stream_url}${sep}mode=cache&_t=${Date.now()}`, activeVer.preview, resumeTime);
         updateVideoQualityBadge();
       }
     }
@@ -3478,10 +4166,10 @@
 
     async function deleteCurrentVideoCache() {
       closeVideoQualityMenu();
-      const item = displayedPhotos[currentIndex];
-      if (!item || item.media_type !== 'video') return;
+      const activeVer = getActiveVideoItem();
+      if (!activeVer || activeVer.media_type !== 'video') return;
       try {
-        const res = await fetch(`/api/video/cache/${encodeURIComponent(item.path)}?lib=${encodeURIComponent(currentLibraryId)}`, {
+        const res = await fetch(`/api/video/cache/${encodeURIComponent(activeVer.path)}?lib=${encodeURIComponent(currentLibraryId)}`, {
           method: 'DELETE'
         });
         if (!res.ok) {
@@ -3489,16 +4177,17 @@
           alert(err.detail || 'Error');
           return;
         }
-        item.cached_resolution = null;
-        currentVideoStatus = {
-          status: item.is_native_video ? 'ready' : 'needs_transcoding',
-          is_native: item.is_native_video,
+        activeVer.cached_resolution = null;
+        currentVideoStatus = Object.assign({}, currentVideoStatus || {}, {
+          status: activeVer.is_native_video ? 'ready' : 'needs_transcoding',
+          is_native: activeVer.is_native_video,
           transcoded: false,
           cached_resolution: null,
           cached_size_str: '',
-          processing_resolution: null
-        };
-        if (item.is_native_video) {
+          processing_resolution: null,
+          transcode_id: null
+        });
+        if (activeVer.is_native_video) {
           switchVideoPlaybackMode('original');
         } else {
           showLightboxTranscodePrompt(false);
@@ -3511,6 +4200,8 @@
 
     function openLightbox(index) {
       currentIndex = index;
+      const item = displayedPhotos[currentIndex];
+      currentGroupVersionIdx = (item && item.is_video_group) ? (item.default_version_index || 0) : 0;
       resetZoomState();
       updateLightbox(true);
       document.getElementById('lightbox').classList.remove('hidden');
@@ -3580,49 +4271,80 @@
       if (!displayedPhotos.length) return;
       stopVideoPlayback();
       currentIndex = (currentIndex + dir + displayedPhotos.length) % displayedPhotos.length;
+      const item = displayedPhotos[currentIndex];
+      currentGroupVersionIdx = (item && item.is_video_group) ? (item.default_version_index || 0) : 0;
       resetZoomState();
       updateLightbox(true);
     }
 
-    async function startCurrentTranscode(explicitRes = null) {
-      const item = displayedPhotos[currentIndex];
-      if (!item) return;
+    async function startCurrentTranscode(explicitRes = null, opts = {}) {
+      const activeVer = getActiveVideoItem();
+      if (!activeVer) return;
       const resToUse = explicitRes || selectedTranscodeRes || '1080p';
       selectLightboxTranscodeRes(resToUse);
 
+      const cb = document.getElementById('lb-transcode-deint');
+      let deintMode = opts.deinterlace || null;
+      if (!deintMode && cb) {
+        deintMode = cb.checked ? 'on' : 'off';
+      }
+
       const btn = document.getElementById('lb-btn-start-transcode');
       const resGroup = document.getElementById('lb-transcode-res-group');
+      const deintWrap = document.getElementById('lb-transcode-deint-wrap');
       const prog = document.getElementById('lb-transcode-progress');
-      const pct = document.getElementById('lb-transcode-pct');
       if (btn) btn.classList.add('hidden');
       if (resGroup) resGroup.classList.add('hidden');
+      if (deintWrap) deintWrap.classList.add('hidden');
       if (prog) prog.classList.remove('hidden');
-      if (pct) pct.textContent = `${t('video_transcoding')} (${resToUse.toUpperCase()})`;
 
       currentVideoStatus = Object.assign({}, currentVideoStatus || {}, {
-        status: 'processing',
+        status: 'queued',
+        progress: 0,
+        eta_seconds: null,
         processing_resolution: resToUse
       });
+      renderLightboxTranscodeProgress(currentVideoStatus, resToUse);
       updateVideoQualityBadge();
 
       try {
-        await fetch(`/api/video/transcode/${encodeURIComponent(item.path)}?lib=${encodeURIComponent(currentLibraryId)}&resolution=${encodeURIComponent(resToUse)}`, {
+        const resp = await fetch(`/api/video/transcode/${encodeURIComponent(activeVer.path)}?lib=${encodeURIComponent(currentLibraryId)}&resolution=${encodeURIComponent(resToUse)}`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ resolution: resToUse })
+          body: JSON.stringify({
+            resolution: resToUse,
+            deinterlace: deintMode,
+            force: Boolean(opts.force),
+            save_deinterlace: opts.save_deinterlace !== undefined ? Boolean(opts.save_deinterlace) : true
+          })
         });
+        if (resp.ok) {
+          const data = await resp.json();
+          if (data.transcode_id) {
+            currentVideoStatus.transcode_id = data.transcode_id;
+          }
+          if (data.status === 'ready' && data.transcoded) {
+            currentVideoStatus.status = 'ready';
+            currentVideoStatus.transcoded = true;
+            currentVideoStatus.cached_resolution = data.cached_resolution;
+            activeVer.cached_resolution = data.cached_resolution;
+            switchVideoPlaybackMode('cache');
+            return;
+          }
+          renderLightboxTranscodeProgress(currentVideoStatus, resToUse);
+        }
       } catch (e) {
         console.error(e);
       }
 
-      pollTranscodeStatus(item.path);
+      pollTranscodeStatus(activeVer.path);
     }
 
     function pollTranscodeStatus(itemPath) {
       if (transcodePollTimer) clearInterval(transcodePollTimer);
       transcodePollTimer = setInterval(async () => {
-        const current = displayedPhotos[currentIndex];
-        if (!current || current.path !== itemPath) {
+        const activeVer = getActiveVideoItem();
+        if (!activeVer || activeVer.path !== itemPath) {
           clearInterval(transcodePollTimer);
           transcodePollTimer = null;
           return;
@@ -3632,26 +4354,40 @@
           if (res.ok) {
             const data = await res.json();
             currentVideoStatus = data;
-            current.cached_resolution = data.cached_resolution || null;
-            if (data.status === 'ready' && data.transcoded) {
+            activeVer.cached_resolution = data.cached_resolution || null;
+            if (data.status === 'processing' || data.status === 'queued') {
+              renderLightboxTranscodeProgress(data);
+              updateVideoQualityBadge();
+            } else if (data.status === 'ready' && data.transcoded) {
               clearInterval(transcodePollTimer);
               transcodePollTimer = null;
               currentVideoPlaybackMode = 'cache';
               const video = document.getElementById('lb-video');
               const wrap = document.getElementById('lb-transcode-wrap');
               wrap.classList.add('hidden');
-              const streamSep = current.stream_url.includes('?') ? '&' : '?';
-              startPrebufferedVideoPlayback(video, `${current.stream_url}${streamSep}mode=cache&_t=${Date.now()}`, current.preview);
+              const streamSep = activeVer.stream_url.includes('?') ? '&' : '?';
+              startPrebufferedVideoPlayback(video, `${activeVer.stream_url}${streamSep}mode=cache&_t=${Date.now()}`, activeVer.preview);
               updateVideoQualityBadge();
             } else if (data.status === 'error') {
               clearInterval(transcodePollTimer);
               transcodePollTimer = null;
+              const bar = document.getElementById('lb-transcode-bar');
+              if (bar) { bar.style.width = '0%'; bar.classList.remove('animate-pulse'); }
+              const cancelBtn = document.getElementById('lb-btn-cancel-transcode');
+              if (cancelBtn) cancelBtn.classList.add('hidden');
               const pct = document.getElementById('lb-transcode-pct');
               if (pct) pct.textContent = 'Ошибка: ' + (data.error || 'FFmpeg error');
               const resGroup = document.getElementById('lb-transcode-res-group');
+              const deintWrap = document.getElementById('lb-transcode-deint-wrap');
               const btn = document.getElementById('lb-btn-start-transcode');
               if (resGroup && !appSettings.lite_mode) resGroup.classList.remove('hidden');
+              if (deintWrap && !appSettings.lite_mode) deintWrap.classList.remove('hidden');
               if (btn && !appSettings.lite_mode) btn.classList.remove('hidden');
+              updateVideoQualityBadge();
+            } else if (data.status === 'needs_transcoding' || data.status === 'ready') {
+              clearInterval(transcodePollTimer);
+              transcodePollTimer = null;
+              showLightboxTranscodePrompt(false, activeVer.is_native_video);
               updateVideoQualityBadge();
             }
           }
@@ -3661,7 +4397,7 @@
       }, 1500);
     }
 
-    async function updateLightbox(reloadImage = true) {
+    async function updateLightbox(reloadImage = true, resumeTime = 0) {
       const item = displayedPhotos[currentIndex];
       if (!item) {
         closeLightbox();
@@ -3669,6 +4405,7 @@
       }
       stopVideoPlayback();
 
+      const activeVer = item.media_type === 'video' ? getActiveVideoItem() : item;
       const img = document.getElementById('lb-image');
       const video = document.getElementById('lb-video');
       const wrap = document.getElementById('lb-transcode-wrap');
@@ -3676,71 +4413,85 @@
       const badge = document.getElementById('lb-res-badge');
       const vQualWrap = document.getElementById('lb-video-quality-wrap');
 
-      if (item.media_type === 'video') {
+      if (item.media_type === 'video' && activeVer) {
         img.classList.add('hidden');
         if (zoomBtn) zoomBtn.classList.add('hidden');
         if (badge) badge.classList.add('hidden');
         if (vQualWrap) vQualWrap.classList.remove('hidden');
 
         currentVideoStatus = {
-          status: item.is_native_video ? 'ready' : 'needs_transcoding',
-          is_native: item.is_native_video,
-          transcoded: Boolean(item.cached_resolution),
-          cached_resolution: item.cached_resolution || null,
+          status: activeVer.is_native_video ? 'ready' : 'needs_transcoding',
+          is_native: activeVer.is_native_video,
+          transcoded: Boolean(activeVer.cached_resolution),
+          cached_resolution: activeVer.cached_resolution || null,
           cached_size_str: '',
-          processing_resolution: null
+          processing_resolution: null,
+          transcode_id: null,
+          progress: 0,
+          eta_seconds: null,
+          deinterlace_override: activeVer.deinterlace_override || null,
+          effective_deinterlace: 'auto',
+          is_interlaced: Boolean(activeVer.is_interlaced)
         };
-        currentVideoPlaybackMode = item.cached_resolution ? 'cache' : (item.is_native_video ? 'original' : 'transcode');
+        currentVideoPlaybackMode = activeVer.cached_resolution ? 'cache' : (activeVer.is_native_video ? 'original' : 'transcode');
+        syncLightboxDeintCheckbox(activeVer, currentVideoStatus);
         updateVideoQualityBadge();
 
         try {
-          const res = await fetch(`/api/video/status/${encodeURIComponent(item.path)}?lib=${encodeURIComponent(currentLibraryId)}`);
+          const res = await fetch(`/api/video/status/${encodeURIComponent(activeVer.path)}?lib=${encodeURIComponent(currentLibraryId)}`);
           if (res.ok) {
             const data = await res.json();
-            if (displayedPhotos[currentIndex] !== item) return;
+            if (displayedPhotos[currentIndex] !== item || getActiveVideoItem() !== activeVer) return;
             currentVideoStatus = data;
-            item.cached_resolution = data.cached_resolution || null;
+            activeVer.cached_resolution = data.cached_resolution || null;
+            activeVer.deinterlace_override = data.deinterlace_override || null;
+            syncLightboxDeintCheckbox(activeVer, data);
 
-            if (data.status === 'processing') {
+            if (data.status === 'processing' || data.status === 'queued') {
               video.classList.add('hidden');
               wrap.classList.remove('hidden');
-              document.getElementById('lb-transcode-title').textContent = item.is_native_video ? t('video_manual_transcode_title') : t('video_transcode_title');
-              document.getElementById('lb-transcode-desc').textContent = item.is_native_video ? t('video_manual_transcode_desc') : t('video_transcode_desc');
+              document.getElementById('lb-transcode-title').textContent = activeVer.is_native_video ? t('video_manual_transcode_title') : t('video_transcode_title');
+              document.getElementById('lb-transcode-desc').textContent = activeVer.is_native_video ? t('video_manual_transcode_desc') : t('video_transcode_desc');
               document.getElementById('lb-btn-start-transcode').classList.add('hidden');
               const resGroup = document.getElementById('lb-transcode-res-group');
               if (resGroup) resGroup.classList.add('hidden');
+              const deintWrap = document.getElementById('lb-transcode-deint-wrap');
+              if (deintWrap) deintWrap.classList.add('hidden');
               const watchOrigBtn = document.getElementById('lb-btn-watch-original');
-              if (watchOrigBtn) watchOrigBtn.classList.toggle('hidden', !item.is_native_video);
+              if (watchOrigBtn) watchOrigBtn.classList.toggle('hidden', !activeVer.is_native_video);
               document.getElementById('lb-transcode-progress').classList.remove('hidden');
-              const pct = document.getElementById('lb-transcode-pct');
-              if (pct) pct.textContent = `${t('video_transcoding')} (${(data.processing_resolution || '1080p').toUpperCase()})`;
+              renderLightboxTranscodeProgress(data);
               updateVideoQualityBadge();
-              pollTranscodeStatus(item.path);
+              pollTranscodeStatus(activeVer.path);
+            } else if (data.status === 'error' && !data.transcoded && !activeVer.is_native_video) {
+              currentVideoPlaybackMode = 'transcode';
+              showLightboxTranscodePrompt(false, false, data.error || 'FFmpeg error');
+              updateVideoQualityBadge();
             } else if (data.transcoded) {
               currentVideoPlaybackMode = 'cache';
               wrap.classList.add('hidden');
-              const sep = item.stream_url.includes('?') ? '&' : '?';
-              startPrebufferedVideoPlayback(video, `${item.stream_url}${sep}mode=cache`, item.preview);
+              const sep = activeVer.stream_url.includes('?') ? '&' : '?';
+              startPrebufferedVideoPlayback(video, `${activeVer.stream_url}${sep}mode=cache`, activeVer.preview, resumeTime);
               updateVideoQualityBadge();
-            } else if (item.is_native_video) {
+            } else if (activeVer.is_native_video) {
               currentVideoPlaybackMode = 'original';
               wrap.classList.add('hidden');
-              startPrebufferedVideoPlayback(video, item.stream_url, item.preview);
+              startPrebufferedVideoPlayback(video, activeVer.stream_url, activeVer.preview, resumeTime);
               updateVideoQualityBadge();
             } else {
               currentVideoPlaybackMode = 'transcode';
               showLightboxTranscodePrompt(false);
               updateVideoQualityBadge();
             }
-          } else if (item.is_native_video) {
+          } else if (activeVer.is_native_video) {
             wrap.classList.add('hidden');
-            startPrebufferedVideoPlayback(video, item.stream_url, item.preview);
+            startPrebufferedVideoPlayback(video, activeVer.stream_url, activeVer.preview, resumeTime);
           }
         } catch (e) {
           console.error(e);
-          if (item.is_native_video) {
+          if (activeVer.is_native_video) {
             wrap.classList.add('hidden');
-            startPrebufferedVideoPlayback(video, item.stream_url, item.preview);
+            startPrebufferedVideoPlayback(video, activeVer.stream_url, activeVer.preview, resumeTime);
           }
         }
       } else {
@@ -3759,10 +4510,11 @@
         }
       }
 
-      const dlSep = item.original.includes('?') ? '&' : '?';
-      document.getElementById('lb-download').href = `${item.original}${dlSep}download=true`;
+      const dlTarget = activeVer || item;
+      const dlSep = dlTarget.original.includes('?') ? '&' : '?';
+      document.getElementById('lb-download').href = `${dlTarget.original}${dlSep}download=true`;
       document.getElementById('lb-counter').textContent = `${currentIndex + 1} / ${displayedPhotos.length}`;
-      document.getElementById('lb-filename').textContent = item.name;
+      document.getElementById('lb-filename').textContent = item.is_video_group ? `${item.name} — ${activeVer.version_label || activeVer.name}` : item.name;
 
       const favBtn = document.getElementById('lb-fav-btn');
       if (favBtn) favBtn.title = getFavButtonTitle();
@@ -3777,14 +4529,15 @@
       }
 
       const exifEl = document.getElementById('lb-exif');
-      if (item.media_type === 'video') {
-        const v = item.video_info || {};
+      if (item.media_type === 'video' && activeVer) {
+        const v = activeVer.video_info || {};
         const parts = [];
         if (v.duration_str) parts.push(`<span>▶ ${v.duration_str}</span>`);
         if (v.resolution) parts.push(`<span>${v.resolution}</span>`);
         if (v.video_codec) parts.push(`<span>${v.video_codec}</span>`);
         if (v.audio_codec) parts.push(`<span>${v.audio_codec}</span>`);
         if (v.container) parts.push(`<span>${v.container}</span>`);
+        if (v.is_interlaced || activeVer.is_interlaced) parts.push(`<span class="text-amber-500">${t('video_interlaced_badge')}</span>`);
         if (v.size_str) parts.push(`<span>${v.size_str}</span>`);
         if (v.sort_date) parts.push(`<span class="inline-flex items-center">${SVG_ICONS.calendar}${v.sort_date}</span>`);
         exifEl.innerHTML = parts.join('<span class="text-stone-400">•</span>');
@@ -3804,22 +4557,27 @@
       }
     }
 
-    function showLightboxTranscodePrompt(isCodecFallback = false, isManualRequest = false) {
-      const item = displayedPhotos[currentIndex];
+    function showLightboxTranscodePrompt(isCodecFallback = false, isManualRequest = false, errorMsg = '') {
+      const activeVer = getActiveVideoItem();
       const video = document.getElementById('lb-video');
       const wrap = document.getElementById('lb-transcode-wrap');
       const titleEl = document.getElementById('lb-transcode-title');
       const descEl = document.getElementById('lb-transcode-desc');
       const startBtn = document.getElementById('lb-btn-start-transcode');
       const resGroup = document.getElementById('lb-transcode-res-group');
+      const deintWrap = document.getElementById('lb-transcode-deint-wrap');
       const watchOrigBtn = document.getElementById('lb-btn-watch-original');
       const prog = document.getElementById('lb-transcode-progress');
+      const pctEl = document.getElementById('lb-transcode-pct');
+      const bar = document.getElementById('lb-transcode-bar');
+      const cancelBtn = document.getElementById('lb-btn-cancel-transcode');
       if (video) {
         video.pause();
         video.classList.add('hidden');
       }
       if (wrap) wrap.classList.remove('hidden');
       selectLightboxTranscodeRes(selectedTranscodeRes);
+      syncLightboxDeintCheckbox(activeVer, currentVideoStatus);
       if (titleEl) {
         if (isManualRequest) {
           titleEl.textContent = t('video_manual_transcode_title');
@@ -3830,10 +4588,12 @@
       if (appSettings.lite_mode) {
         if (startBtn) startBtn.classList.add('hidden');
         if (resGroup) resGroup.classList.add('hidden');
+        if (deintWrap) deintWrap.classList.add('hidden');
         if (descEl) descEl.textContent = t('video_transcode_disabled_lite');
       } else {
         if (startBtn) startBtn.classList.remove('hidden');
         if (resGroup) resGroup.classList.remove('hidden');
+        if (deintWrap) deintWrap.classList.remove('hidden');
         if (descEl) {
           if (isManualRequest) {
             descEl.textContent = t('video_manual_transcode_desc');
@@ -3843,9 +4603,16 @@
         }
       }
       if (watchOrigBtn) {
-        watchOrigBtn.classList.toggle('hidden', !(item && item.is_native_video && !isCodecFallback));
+        watchOrigBtn.classList.toggle('hidden', !(activeVer && activeVer.is_native_video && !isCodecFallback));
       }
-      if (prog) prog.classList.add('hidden');
+      if (errorMsg) {
+        if (prog) prog.classList.remove('hidden');
+        if (bar) { bar.style.width = '0%'; bar.classList.remove('animate-pulse'); }
+        if (cancelBtn) cancelBtn.classList.add('hidden');
+        if (pctEl) pctEl.textContent = 'Ошибка: ' + errorMsg;
+      } else {
+        if (prog) prog.classList.add('hidden');
+      }
     }
 
     (function setupLightboxInteractions() {
@@ -3856,20 +4623,26 @@
       async function handleVideoUnsupportedFallback() {
         const lb = document.getElementById('lightbox');
         if (!lb || lb.classList.contains('hidden')) return;
-        const item = displayedPhotos[currentIndex];
-        if (!item || item.media_type !== 'video') return;
+        const activeVer = getActiveVideoItem();
+        if (!activeVer || activeVer.media_type !== 'video') return;
         if (!video.getAttribute('src')) return;
         try {
-          const res = await fetch(`/api/video/status/${encodeURIComponent(item.path)}?lib=${encodeURIComponent(currentLibraryId)}`);
+          const res = await fetch(`/api/video/status/${encodeURIComponent(activeVer.path)}?lib=${encodeURIComponent(currentLibraryId)}`);
           if (res.ok) {
             const data = await res.json();
-            if (data.status === 'processing') {
+            if (data.status === 'processing' || data.status === 'queued') {
+              currentVideoStatus = data;
               video.pause();
               video.classList.add('hidden');
               document.getElementById('lb-transcode-wrap').classList.remove('hidden');
               document.getElementById('lb-btn-start-transcode').classList.add('hidden');
+              const resGroup = document.getElementById('lb-transcode-res-group');
+              if (resGroup) resGroup.classList.add('hidden');
+              const deintWrap = document.getElementById('lb-transcode-deint-wrap');
+              if (deintWrap) deintWrap.classList.add('hidden');
               document.getElementById('lb-transcode-progress').classList.remove('hidden');
-              pollTranscodeStatus(item.path);
+              renderLightboxTranscodeProgress(data);
+              pollTranscodeStatus(activeVer.path);
               return;
             }
           }
@@ -4097,6 +4870,22 @@
         if (videoLimitEl) {
           videoLimitEl.value = appSettings.video_cache_max_gb !== undefined ? appSettings.video_cache_max_gb : 5;
         }
+        const deintEl = document.getElementById('opt-video-deinterlace');
+        if (deintEl) deintEl.value = appSettings.video_deinterlace || 'auto';
+        const presetEl = document.getElementById('opt-video-encode-preset');
+        if (presetEl) presetEl.value = appSettings.video_encode_preset || 'fast';
+        const crf1080 = document.getElementById('opt-video-crf-1080p');
+        if (crf1080) crf1080.value = appSettings.video_crf_1080p !== undefined ? appSettings.video_crf_1080p : 23;
+        const crf720 = document.getElementById('opt-video-crf-720p');
+        if (crf720) crf720.value = appSettings.video_crf_720p !== undefined ? appSettings.video_crf_720p : 24;
+        const crf480 = document.getElementById('opt-video-crf-480p');
+        if (crf480) crf480.value = appSettings.video_crf_480p !== undefined ? appSettings.video_crf_480p : 25;
+        const mr1080 = document.getElementById('opt-video-maxrate-1080p');
+        if (mr1080) mr1080.value = appSettings.video_maxrate_1080p !== undefined ? appSettings.video_maxrate_1080p : 8;
+        const mr720 = document.getElementById('opt-video-maxrate-720p');
+        if (mr720) mr720.value = appSettings.video_maxrate_720p !== undefined ? appSettings.video_maxrate_720p : 4;
+        const mr480 = document.getElementById('opt-video-maxrate-480p');
+        if (mr480) mr480.value = appSettings.video_maxrate_480p !== undefined ? appSettings.video_maxrate_480p : 1.8;
         const q400El = document.getElementById('opt-thumb-quality-400');
         if (q400El) q400El.value = appSettings.thumb_quality_400 !== undefined ? appSettings.thumb_quality_400 : 80;
         const q1200El = document.getElementById('opt-thumb-quality-1200');
@@ -4107,6 +4896,8 @@
         document.getElementById('title-saved-msg').classList.add('hidden');
         const vLimitMsg = document.getElementById('video-limit-saved-msg');
         if (vLimitMsg) vLimitMsg.classList.add('hidden');
+        const vEncMsg = document.getElementById('video-encode-saved-msg');
+        if (vEncMsg) vEncMsg.classList.add('hidden');
         const tqMsg = document.getElementById('thumb-quality-saved-msg');
         if (tqMsg) tqMsg.classList.add('hidden');
         const liteMsg = document.getElementById('lite-mode-saved-msg');
@@ -4371,6 +5162,26 @@
           appSettings.video_cache_max_gb = parsedLimit;
         }
       }
+      const deintEl = document.getElementById('opt-video-deinterlace');
+      if (deintEl && deintEl.value) appSettings.video_deinterlace = deintEl.value;
+      const presetEl = document.getElementById('opt-video-encode-preset');
+      if (presetEl && presetEl.value) appSettings.video_encode_preset = presetEl.value;
+      [
+        ['opt-video-crf-1080p', 'video_crf_1080p', true, 18, 32],
+        ['opt-video-crf-720p', 'video_crf_720p', true, 18, 32],
+        ['opt-video-crf-480p', 'video_crf_480p', true, 18, 32],
+        ['opt-video-maxrate-1080p', 'video_maxrate_1080p', false, 1, 25],
+        ['opt-video-maxrate-720p', 'video_maxrate_720p', false, 0.5, 15],
+        ['opt-video-maxrate-480p', 'video_maxrate_480p', false, 0.3, 8]
+      ].forEach(([elId, key, isInt, minV, maxV]) => {
+        const el = document.getElementById(elId);
+        if (el && el.value !== '') {
+          const val = isInt ? parseInt(el.value, 10) : parseFloat(el.value);
+          if (!Number.isNaN(val) && val >= minV && val <= maxV) {
+            appSettings[key] = val;
+          }
+        }
+      });
       const q400El = document.getElementById('opt-thumb-quality-400');
       if (q400El && q400El.value !== '') {
         const q400 = parseInt(q400El.value, 10);
@@ -4425,6 +5236,19 @@
         msg.classList.remove('hidden');
         setTimeout(() => msg.classList.add('hidden'), 3000);
       }
+    }
+
+    async function saveVideoEncodeSettings() {
+      await saveGalleryTitleOnly();
+      const msg = document.getElementById('video-encode-saved-msg');
+      if (msg) {
+        msg.classList.remove('hidden');
+        setTimeout(() => msg.classList.add('hidden'), 3000);
+      }
+    }
+
+    async function saveVideoDeinterlaceSetting() {
+      await saveVideoEncodeSettings();
     }
 
     async function saveThumbQualitySettings() {
@@ -4547,13 +5371,15 @@
     async function triggerVideoPregenerate(targetLib = 'all') {
       const resEl = document.getElementById('opt-video-pregen-res');
       const scopeEl = document.getElementById('opt-video-pregen-scope');
+      const forceEl = document.getElementById('opt-video-pregen-force');
       const resolution = resEl ? resEl.value : '1080p';
       const scope = scopeEl ? scopeEl.value : 'unsupported';
+      const force_rebuild = !!(forceEl && forceEl.checked);
 
       const res = await fetch('/api/video/pregenerate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ lib: targetLib, resolution, scope })
+        body: JSON.stringify({ lib: targetLib, resolution, scope, force_rebuild })
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
@@ -4571,6 +5397,54 @@
       if (textEl) textEl.textContent = t('status_stopping');
     }
 
+    async function cancelActiveManualTranscode(transcodeId) {
+      if (!transcodeId) return;
+      await fetch(`/api/video/transcode/cancel/${encodeURIComponent(transcodeId)}`, { method: 'POST' });
+      await pollVideoPregenStatus();
+    }
+
+    function renderActiveTranscodesPanel(activeList) {
+      const panel = document.getElementById('active-transcodes-panel');
+      const listEl = document.getElementById('active-transcodes-list');
+      const countEl = document.getElementById('active-transcodes-count');
+      if (!panel || !listEl) return;
+      if (!Array.isArray(activeList) || activeList.length === 0) {
+        panel.classList.add('hidden');
+        listEl.innerHTML = '';
+        return;
+      }
+      panel.classList.remove('hidden');
+      if (countEl) countEl.textContent = `${activeList.length}`;
+      listEl.innerHTML = activeList.map(job => {
+        const isQueued = job.status === 'queued';
+        const pct = isQueued ? 0 : Math.max(0, Math.min(100, Math.round(job.progress || 0)));
+        const resTag = (job.resolution || '1080p').toUpperCase();
+        const etaStr = (!isQueued && job.eta_seconds !== null && job.eta_seconds !== undefined)
+          ? ` • ${t('eta_remaining')}: ${formatEtaDuration(job.eta_seconds)}`
+          : (!isQueued ? ` • ${t('eta_estimating')}` : '');
+        const statusStr = isQueued ? t('status_queued') : `${pct}%${etaStr}`;
+        const safeTid = encodeURIComponent(job.transcode_id || '');
+        const safeName = (job.display_name || job.video_path || 'Video').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        return `
+          <div class="bg-white dark:bg-[#141414] border border-stone-200 dark:border-stone-800 p-2.5 space-y-1.5 text-xs">
+            <div class="flex items-center justify-between gap-2">
+              <div class="min-w-0 flex-1 truncate font-medium text-stone-800 dark:text-stone-100" title="${safeName}">
+                <span class="inline-block px-1.5 py-0.5 mr-1 text-[10px] bg-stone-200 dark:bg-stone-800 text-stone-700 dark:text-stone-300 uppercase">${resTag}</span>
+                ${safeName}
+              </div>
+              <button type="button" onclick="cancelActiveManualTranscode(decodeURIComponent('${safeTid}'))" class="shrink-0 text-[10px] uppercase tracking-wider text-red-600 dark:text-red-400 hover:underline">${t('btn_cancel')}</button>
+            </div>
+            <div class="flex items-center justify-between text-[11px] text-stone-500">
+              <span>${statusStr}</span>
+            </div>
+            <div class="w-full bg-stone-200 dark:bg-stone-800 h-1.5 overflow-hidden">
+              <div class="bg-stone-800 dark:bg-stone-200 h-full transition-all duration-300 ${isQueued ? 'animate-pulse' : ''}" style="width: ${isQueued ? 15 : Math.max(3, pct)}%"></div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
     async function pollVideoPregenStatus() {
       const res = await fetch('/api/video/pregenerate/status');
       if (!res.ok) return;
@@ -4580,7 +5454,21 @@
       const barEl = document.getElementById('video-pregen-bar');
       const actionBtn = document.getElementById('video-pregen-action-btn');
       const cancelBtn = document.getElementById('video-pregen-cancel-btn');
+      const warnEl = document.getElementById('video-pregen-warnings');
       if (!textEl || !wrapEl || !barEl || !actionBtn || !cancelBtn) return;
+
+      // Update live cache size breakdown cards
+      if (typeof st.thumbs_cache_size_bytes === 'number') {
+        const thEl = document.getElementById('cache-thumbs-size');
+        const vEl = document.getElementById('cache-video-size');
+        const totEl = document.getElementById('cache-total-size');
+        if (thEl) thEl.textContent = formatBytes(st.thumbs_cache_size_bytes || 0);
+        if (vEl) vEl.textContent = formatBytes(st.video_cache_size_bytes || 0);
+        if (totEl) totEl.textContent = formatBytes(st.total_cache_size_bytes || 0);
+      }
+
+      const activeList = Array.isArray(st.active_transcodes) ? st.active_transcodes : [];
+      renderActiveTranscodesPanel(activeList);
 
       if (appSettings.lite_mode && !st.running) {
         wrapEl.classList.add('hidden');
@@ -4589,7 +5477,8 @@
         actionBtn.classList.add('opacity-50', 'cursor-not-allowed');
         cancelBtn.classList.add('hidden');
         textEl.textContent = t('video_transcode_disabled_lite');
-        if (videoPregenPollTimer) {
+        if (warnEl) warnEl.classList.add('hidden');
+        if (videoPregenPollTimer && activeList.length === 0) {
           clearInterval(videoPregenPollTimer);
           videoPregenPollTimer = null;
         }
@@ -4603,28 +5492,63 @@
         wrapEl.classList.remove('hidden');
         actionBtn.classList.add('hidden');
         cancelBtn.classList.remove('hidden');
-        const pct = st.total > 0 ? Math.round((st.processed / st.total) * 100) : 0;
-        barEl.style.width = `${pct}%`;
+        const ovPct = typeof st.overall_progress === 'number'
+          ? Math.max(0, Math.min(100, Math.round(st.overall_progress)))
+          : (st.total > 0 ? Math.round((st.processed / st.total) * 100) : 0);
+        barEl.style.width = `${Math.max(2, ovPct)}%`;
         const fileLabel = st.current_file === 'SCANNING' ? t('status_scanning') : st.current_file;
+        const filePctPart = (st.current_file !== 'SCANNING' && st.current_file_progress > 0) ? ` (${st.current_file_progress}%)` : '';
         const resTag = st.resolution ? ` [${st.resolution.toUpperCase()}]` : '';
-        textEl.textContent = `${st.processed} / ${st.total} (${pct}%)${resTag} — ${fileLabel}`;
-        const modalEl = document.getElementById('settings-modal');
-        if (!videoPregenPollTimer && modalEl && !modalEl.classList.contains('hidden')) {
-          videoPregenPollTimer = setInterval(pollVideoPregenStatus, 1500);
-        }
+        const etaPart = (st.eta_seconds !== null && st.eta_seconds !== undefined && st.total > 0)
+          ? ` • ${t('eta_remaining')}: ${formatEtaDuration(st.eta_seconds)}`
+          : (st.current_file !== 'SCANNING' && st.total > 0 ? ` • ${t('eta_estimating')}` : '');
+        textEl.textContent = `${st.processed} / ${st.total} (${ovPct}%)${resTag} — ${fileLabel}${filePctPart}${etaPart}`;
       } else {
         wrapEl.classList.add('hidden');
         actionBtn.classList.remove('hidden');
         cancelBtn.classList.add('hidden');
         if (st.error) {
           textEl.textContent = `Error: ${st.error}`;
+        } else if (st.limit_reached) {
+          textEl.textContent = `${st.succeeded || st.processed} / ${st.total} — ${st.limit_message || 'Limit reached'}`;
+        } else if (st.total > 0 && st.current_file === 'DONE') {
+          const failNote = st.failed > 0 ? ` (${t('video_failed_summary')} ${st.failed})` : '';
+          textEl.textContent = `${t('status_ready')} (${st.succeeded || 0}/${st.total})${failNote}`;
         } else if (textEl.textContent !== t('status_stopping')) {
           textEl.textContent = t('status_ready');
         }
-        if (videoPregenPollTimer) {
-          clearInterval(videoPregenPollTimer);
-          videoPregenPollTimer = null;
+      }
+
+      // Render warnings for cache limit reached or FFmpeg failures
+      if (warnEl) {
+        const warnBlocks = [];
+        if (st.limit_reached) {
+          warnBlocks.push(`<div class="font-medium">⚠ ${t('video_limit_reached_warn')}</div>`);
         }
+        if (st.failed > 0 && Array.isArray(st.failed_files) && st.failed_files.length > 0) {
+          const lines = st.failed_files.slice(0, 6).map(f => {
+            const fn = (f.file || '').replace(/</g, '&lt;');
+            const fe = (f.error || '').replace(/</g, '&lt;');
+            return `<li class="truncate" title="${fe}"><strong>${fn}</strong>: ${fe}</li>`;
+          }).join('');
+          warnBlocks.push(`<div><div class="font-medium">${t('video_failed_summary')} ${st.failed}</div><ul class="list-disc pl-4 mt-0.5 space-y-0.5">${lines}</ul></div>`);
+        }
+        if (warnBlocks.length > 0) {
+          warnEl.innerHTML = warnBlocks.join('');
+          warnEl.classList.remove('hidden');
+        } else {
+          warnEl.classList.add('hidden');
+          warnEl.innerHTML = '';
+        }
+      }
+
+      const modalEl = document.getElementById('settings-modal');
+      const shouldKeepPolling = (st.running || activeList.length > 0) && modalEl && !modalEl.classList.contains('hidden');
+      if (shouldKeepPolling && !videoPregenPollTimer) {
+        videoPregenPollTimer = setInterval(pollVideoPregenStatus, 1500);
+      } else if (!shouldKeepPolling && videoPregenPollTimer) {
+        clearInterval(videoPregenPollTimer);
+        videoPregenPollTimer = null;
       }
     }
 
