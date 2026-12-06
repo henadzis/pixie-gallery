@@ -1,0 +1,958 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <title>Pixie WallPanel</title>
+  <style>
+    * {
+      -webkit-box-sizing: border-box;
+      box-sizing: border-box;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #000000;
+      color: #ffffff;
+      font-family: Roboto, "Helvetica Neue", Arial, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      -webkit-user-select: none;
+      user-select: none;
+      -webkit-touch-callout: none;
+      -webkit-tap-highlight-color: transparent;
+      pointer-events: none;
+    }
+
+    #stage {
+      position: fixed;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      left: 0;
+      overflow: hidden;
+      background: #000000;
+      opacity: 1;
+      -webkit-transition: opacity 0.35s ease;
+      transition: opacity 0.35s ease;
+      pointer-events: none;
+    }
+    #stage.swapping {
+      opacity: 0;
+    }
+
+    /* ================= PHOTO PANE ================= */
+    #photo-pane {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      overflow: hidden;
+      background: #000000;
+      pointer-events: none;
+    }
+
+    .blur-canvas {
+      position: absolute;
+      top: -4%;
+      left: -4%;
+      width: 108%;
+      height: 108%;
+      display: none;
+      opacity: 0;
+      z-index: 1;
+      pointer-events: none;
+    }
+    body.bg-blur .blur-canvas {
+      display: block;
+    }
+    .blur-canvas.visible {
+      opacity: 1;
+    }
+    #blur-dim {
+      position: absolute;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      left: 0;
+      background: rgba(0, 0, 0, 0.44);
+      display: none;
+      z-index: 1;
+      pointer-events: none;
+    }
+    body.bg-blur #blur-dim {
+      display: block;
+    }
+
+    .slide-img {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      -o-object-fit: contain;
+      object-fit: contain;
+      display: block;
+      opacity: 0;
+      z-index: 2;
+      pointer-events: none;
+      -webkit-transform: translate3d(0, 0, 0) scale(1);
+      transform: translate3d(0, 0, 0) scale(1);
+    }
+    .slide-img.active {
+      opacity: 1;
+      z-index: 3;
+    }
+    body.tr-fade .slide-img,
+    body.tr-fade .blur-canvas {
+      -webkit-transition: opacity 0.85s ease-in-out;
+      transition: opacity 0.85s ease-in-out;
+    }
+    body.tr-dip .slide-img,
+    body.tr-dip .blur-canvas {
+      -webkit-transition: opacity 0.42s ease-in-out;
+      transition: opacity 0.42s ease-in-out;
+    }
+    body.tr-none .slide-img,
+    body.tr-none .blur-canvas {
+      -webkit-transition: none;
+      transition: none;
+    }
+
+    /* Optional subtle Ken Burns motion (OFF by default for Fire 7 efficiency) */
+    body.motion-subtle.tr-fade .slide-img {
+      -webkit-transition: opacity 0.85s ease-in-out, -webkit-transform 22s linear;
+      transition: opacity 0.85s ease-in-out, transform 22s linear;
+    }
+    body.motion-subtle.tr-dip .slide-img {
+      -webkit-transition: opacity 0.42s ease-in-out, -webkit-transform 22s linear;
+      transition: opacity 0.42s ease-in-out, transform 22s linear;
+    }
+    body.motion-subtle.tr-none .slide-img {
+      -webkit-transition: -webkit-transform 22s linear;
+      transition: transform 22s linear;
+    }
+    body.motion-subtle .slide-img.motion-run {
+      -webkit-transform: translate3d(0, 0, 0) scale(1.045);
+      transform: translate3d(0, 0, 0) scale(1.045);
+    }
+
+    /* ================= FULLSCREEN SCRIM (NO BLACK BOX) ================= */
+    #fs-scrim {
+      display: none;
+      position: absolute;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      left: 0;
+      z-index: 4;
+      opacity: 1;
+      -webkit-transition: opacity 0.45s ease;
+      transition: opacity 0.45s ease;
+      pointer-events: none;
+    }
+    body.mode-fullscreen #fs-scrim {
+      display: block;
+    }
+    body.mode-fullscreen.fs-moving #fs-scrim,
+    body.mode-fullscreen.fs-moving #clock-pane {
+      opacity: 0;
+    }
+    body.mode-fullscreen.pos-bl #fs-scrim {
+      background: -webkit-radial-gradient(0% 100%, ellipse farthest-corner, rgba(0, 0, 0, 0.74) 0%, rgba(0, 0, 0, 0.40) 34%, rgba(0, 0, 0, 0.0) 66%);
+      background: radial-gradient(ellipse at 0% 100%, rgba(0, 0, 0, 0.74) 0%, rgba(0, 0, 0, 0.40) 34%, rgba(0, 0, 0, 0.0) 66%);
+    }
+    body.mode-fullscreen.pos-br #fs-scrim {
+      background: -webkit-radial-gradient(100% 100%, ellipse farthest-corner, rgba(0, 0, 0, 0.74) 0%, rgba(0, 0, 0, 0.40) 34%, rgba(0, 0, 0, 0.0) 66%);
+      background: radial-gradient(ellipse at 100% 100%, rgba(0, 0, 0, 0.74) 0%, rgba(0, 0, 0, 0.40) 34%, rgba(0, 0, 0, 0.0) 66%);
+    }
+    body.mode-fullscreen.pos-tr #fs-scrim {
+      background: -webkit-radial-gradient(100% 0%, ellipse farthest-corner, rgba(0, 0, 0, 0.74) 0%, rgba(0, 0, 0, 0.40) 34%, rgba(0, 0, 0, 0.0) 66%);
+      background: radial-gradient(ellipse at 100% 0%, rgba(0, 0, 0, 0.74) 0%, rgba(0, 0, 0, 0.40) 34%, rgba(0, 0, 0, 0.0) 66%);
+    }
+    body.mode-fullscreen.pos-tl #fs-scrim {
+      background: -webkit-radial-gradient(0% 0%, ellipse farthest-corner, rgba(0, 0, 0, 0.74) 0%, rgba(0, 0, 0, 0.40) 34%, rgba(0, 0, 0, 0.0) 66%);
+      background: radial-gradient(ellipse at 0% 0%, rgba(0, 0, 0, 0.74) 0%, rgba(0, 0, 0, 0.40) 34%, rgba(0, 0, 0, 0.0) 66%);
+    }
+
+    /* ================= CLOCK PANE ================= */
+    #clock-pane {
+      position: absolute;
+      z-index: 5;
+      pointer-events: none;
+    }
+
+    /* Split Mode: solid #000 half/side panel */
+    body.mode-split #clock-pane {
+      top: 0;
+      bottom: 0;
+      background: #000000;
+      overflow: hidden;
+    }
+    body.mode-split #clock-inner {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 92%;
+      text-align: center;
+      -webkit-transform: translate(-50%, -50%);
+      transform: translate(-50%, -50%);
+    }
+
+    /* Fullscreen Mode: transparent overlay with soft text shadow */
+    body.mode-fullscreen #clock-pane {
+      background: transparent;
+      opacity: 1;
+      -webkit-transition: opacity 0.45s ease;
+      transition: opacity 0.45s ease;
+    }
+    body.mode-fullscreen.pos-bl #clock-pane {
+      bottom: 26px;
+      left: 34px;
+      top: auto;
+      right: auto;
+      text-align: left;
+    }
+    body.mode-fullscreen.pos-br #clock-pane {
+      bottom: 26px;
+      right: 34px;
+      top: auto;
+      left: auto;
+      text-align: right;
+    }
+    body.mode-fullscreen.pos-tr #clock-pane {
+      top: 24px;
+      right: 34px;
+      bottom: auto;
+      left: auto;
+      text-align: right;
+    }
+    body.mode-fullscreen.pos-tl #clock-pane {
+      top: 24px;
+      left: 34px;
+      bottom: auto;
+      right: auto;
+      text-align: left;
+    }
+    body.mode-fullscreen #clock-inner {
+      position: relative;
+      text-shadow: 0 3px 16px rgba(0, 0, 0, 0.85), 0 1px 4px rgba(0, 0, 0, 0.9);
+    }
+
+    #clock-shift {
+      display: inline-block;
+      -webkit-transform: translate3d(0, 0, 0);
+      transform: translate3d(0, 0, 0);
+      -webkit-transition: -webkit-transform 1.2s ease;
+      transition: transform 1.2s ease;
+    }
+
+    #clock-time {
+      font-weight: 300;
+      letter-spacing: -0.02em;
+      line-height: 1.02;
+      color: #f4f4f4;
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+      -webkit-font-feature-settings: "tnum" 1;
+      font-feature-settings: "tnum" 1;
+    }
+    #clock-weekday {
+      margin-top: 12px;
+      font-weight: 400;
+      color: #bdbdbd;
+      letter-spacing: 0.02em;
+      line-height: 1.2;
+      white-space: nowrap;
+    }
+    #clock-date {
+      margin-top: 4px;
+      font-weight: 400;
+      color: #e6e6e6;
+      letter-spacing: 0.01em;
+      line-height: 1.2;
+      white-space: nowrap;
+    }
+    body.mode-fullscreen #clock-weekday {
+      margin-top: 6px;
+      color: #e2e2e2;
+    }
+    body.mode-fullscreen #clock-date {
+      margin-top: 2px;
+      color: #ffffff;
+    }
+
+    #status-note {
+      position: absolute;
+      bottom: 14px;
+      left: 0;
+      right: 0;
+      text-align: center;
+      font-size: 13px;
+      color: #666666;
+      z-index: 6;
+      display: none;
+      pointer-events: none;
+    }
+    body.mode-fullscreen #status-note {
+      color: rgba(255, 255, 255, 0.55);
+      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
+    }
+  </style>
+</head>
+<body>
+  <div id="stage">
+    <div id="photo-pane">
+      <canvas id="blur-a" class="blur-canvas" width="48" height="28"></canvas>
+      <canvas id="blur-b" class="blur-canvas" width="48" height="28"></canvas>
+      <div id="blur-dim"></div>
+      <img id="slot-a" class="slide-img" alt="">
+      <img id="slot-b" class="slide-img" alt="">
+      <div id="status-note"></div>
+    </div>
+    <div id="fs-scrim"></div>
+    <div id="clock-pane">
+      <div id="clock-inner">
+        <div id="clock-shift">
+          <div id="clock-time">--:--</div>
+          <div id="clock-weekday"></div>
+          <div id="clock-date"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      var CFG = {{ wp_config_json | safe }};
+      var BLANK_GIF = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+
+      var body = document.body;
+      var stage = document.getElementById('stage');
+      var photoPane = document.getElementById('photo-pane');
+      var clockPane = document.getElementById('clock-pane');
+      var clockShiftEl = document.getElementById('clock-shift');
+      var clockTimeEl = document.getElementById('clock-time');
+      var clockWeekdayEl = document.getElementById('clock-weekday');
+      var clockDateEl = document.getElementById('clock-date');
+      var statusNoteEl = document.getElementById('status-note');
+
+      var slots = [
+        document.getElementById('slot-a'),
+        document.getElementById('slot-b')
+      ];
+      var blurCanvases = [
+        document.getElementById('blur-a'),
+        document.getElementById('blur-b')
+      ];
+
+      var mode = CFG.mode === 'fullscreen' ? 'fullscreen' : 'split';
+      var ratio = parseInt(CFG.ratio, 10);
+      if (isNaN(ratio) || ratio < 28 || ratio > 50) ratio = 35;
+      var bgMode = CFG.bg === 'blur' ? 'blur' : 'black';
+      var intervalMs = Math.max(5, parseInt(CFG.interval, 10) || 20) * 1000;
+      var orderMode = CFG.order === 'sequential' ? 'sequential' : 'random';
+      var transitionMode = (CFG.transition === 'none' || CFG.transition === 'dip') ? CFG.transition : 'fade';
+      var motionMode = CFG.motion === 'subtle' ? 'subtle' : 'off';
+      var swapSec = parseInt(CFG.swap, 10);
+      if (isNaN(swapSec) || swapSec < 0) swapSec = 600;
+      var shiftSec = parseInt(CFG.shift, 10);
+      if (isNaN(shiftSec) || shiftSec < 0) shiftSec = 60;
+      var showSeconds = !!CFG.seconds;
+      var locale = (CFG.locale || 'ru-RU');
+      var tz = (CFG.tz || '');
+      var refreshMs = Math.max(60, parseInt(CFG.refresh, 10) || 1800) * 1000;
+      var initialConfigSig = CFG.config_sig || '';
+
+      // Apply body classes
+      body.className = 'mode-' + mode + ' bg-' + bgMode + ' tr-' + transitionMode + ' motion-' + motionMode + (mode === 'fullscreen' ? ' pos-bl' : '');
+
+      // Layout state
+      var splitClockOnRight = false;
+      var fsPositions = ['pos-bl', 'pos-br', 'pos-tr', 'pos-tl'];
+      var fsPosIndex = 0;
+
+      // Slideshow state
+      var playlist = [];
+      var deck = [];
+      var deckPos = 0;
+      var lastShownKey = '';
+      var activeSlotIdx = -1;
+      var slideTimer = null;
+      var refreshTimer = null;
+      var consecutiveErrors = 0;
+      var stoppedByDisable = false;
+
+      // Russian & English fallback date strings for very old Android WebView
+      var RU_WEEKDAYS = ['Воскресенье', 'Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота'];
+      var RU_MONTHS_GEN = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+      var EN_WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+      var EN_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+      function pad2(n) {
+        return n < 10 ? ('0' + n) : String(n);
+      }
+
+      function capitalize(str) {
+        if (!str) return '';
+        return str.charAt(0).toUpperCase() + str.slice(1);
+      }
+
+      function setStatusNote(msg) {
+        if (!msg) {
+          statusNoteEl.style.display = 'none';
+          statusNoteEl.textContent = '';
+        } else {
+          statusNoteEl.textContent = msg;
+          statusNoteEl.style.display = 'block';
+        }
+      }
+
+      // ================= RESPONSIVE LAYOUT & FONT SIZING =================
+      function applySplitGeometry() {
+        if (mode !== 'split') return;
+        var photoPct = 100 - ratio;
+        if (!splitClockOnRight) {
+          clockPane.style.left = '0%';
+          clockPane.style.right = 'auto';
+          clockPane.style.width = ratio + '%';
+          photoPane.style.left = ratio + '%';
+          photoPane.style.right = '0%';
+          photoPane.style.width = 'auto';
+        } else {
+          photoPane.style.left = '0%';
+          photoPane.style.right = 'auto';
+          photoPane.style.width = photoPct + '%';
+          clockPane.style.left = 'auto';
+          clockPane.style.right = '0%';
+          clockPane.style.width = ratio + '%';
+        }
+      }
+
+      function updateTypography() {
+        var vw = window.innerWidth || 1024;
+        var vh = window.innerHeight || 600;
+        var timeSize;
+        var weekdaySize;
+        var dateSize;
+
+        if (mode === 'split') {
+          var paneW = vw * (ratio / 100);
+          var charFactor = showSeconds ? 0.205 : 0.305;
+          timeSize = Math.floor(Math.min(paneW * charFactor, vh * 0.26));
+          if (timeSize < 44) timeSize = 44;
+          if (timeSize > 160) timeSize = 160;
+          weekdaySize = Math.max(16, Math.floor(timeSize * 0.23));
+          dateSize = Math.max(18, Math.floor(timeSize * 0.27));
+        } else {
+          var fsFactor = showSeconds ? 0.085 : 0.115;
+          timeSize = Math.floor(Math.min(vw * fsFactor, vh * 0.22));
+          if (timeSize < 46) timeSize = 46;
+          if (timeSize > 140) timeSize = 140;
+          weekdaySize = Math.max(16, Math.floor(timeSize * 0.23));
+          dateSize = Math.max(18, Math.floor(timeSize * 0.26));
+        }
+
+        clockTimeEl.style.fontSize = timeSize + 'px';
+        clockWeekdayEl.style.fontSize = weekdaySize + 'px';
+        clockDateEl.style.fontSize = dateSize + 'px';
+      }
+
+      applySplitGeometry();
+      updateTypography();
+      if (window.addEventListener) {
+        window.addEventListener('resize', updateTypography, false);
+      }
+
+      // ================= CLOCK & DATE (SAFE FOR OLD WEBVIEW) =================
+      var intlTimeFmt = null;
+      var intlWeekdayFmt = null;
+      var intlDateFmt = null;
+
+      function initDateFormatters() {
+        if (typeof Intl === 'undefined' || !Intl.DateTimeFormat) return;
+        try {
+          var tOpts = { hour: '2-digit', minute: '2-digit', hour12: false };
+          if (showSeconds) tOpts.second = '2-digit';
+          if (tz) tOpts.timeZone = tz;
+          intlTimeFmt = new Intl.DateTimeFormat(locale, tOpts);
+
+          var wOpts = { weekday: 'long' };
+          if (tz) wOpts.timeZone = tz;
+          intlWeekdayFmt = new Intl.DateTimeFormat(locale, wOpts);
+
+          var dOpts = { day: 'numeric', month: 'long' };
+          if (tz) dOpts.timeZone = tz;
+          intlDateFmt = new Intl.DateTimeFormat(locale, dOpts);
+        } catch (e) {
+          intlTimeFmt = null;
+          intlWeekdayFmt = null;
+          intlDateFmt = null;
+        }
+      }
+      initDateFormatters();
+
+      function renderClock() {
+        var now = new Date();
+        var timeStr = '';
+        var weekdayStr = '';
+        var dateStr = '';
+
+        if (intlTimeFmt && intlWeekdayFmt && intlDateFmt) {
+          try {
+            timeStr = intlTimeFmt.format(now);
+            // Some Chromium builds format midnight as "24:00"
+            if (timeStr.indexOf('24:') === 0) {
+              timeStr = '00:' + timeStr.slice(3);
+            }
+            weekdayStr = capitalize(intlWeekdayFmt.format(now));
+            dateStr = intlDateFmt.format(now);
+          } catch (e) {
+            timeStr = '';
+          }
+        }
+
+        if (!timeStr) {
+          timeStr = pad2(now.getHours()) + ':' + pad2(now.getMinutes());
+          if (showSeconds) timeStr += ':' + pad2(now.getSeconds());
+          var isRu = String(locale || '').toLowerCase().indexOf('ru') === 0;
+          if (isRu) {
+            weekdayStr = RU_WEEKDAYS[now.getDay()];
+            dateStr = now.getDate() + ' ' + RU_MONTHS_GEN[now.getMonth()];
+          } else {
+            weekdayStr = EN_WEEKDAYS[now.getDay()];
+            dateStr = EN_MONTHS[now.getMonth()] + ' ' + now.getDate();
+          }
+        }
+
+        if (clockTimeEl.textContent !== timeStr) {
+          clockTimeEl.textContent = timeStr;
+        }
+        if (clockWeekdayEl.textContent !== weekdayStr) {
+          clockWeekdayEl.textContent = weekdayStr;
+        }
+        if (clockDateEl.textContent !== dateStr) {
+          clockDateEl.textContent = dateStr;
+        }
+      }
+
+      function scheduleClockTick() {
+        renderClock();
+        var now = new Date();
+        var waitMs = showSeconds
+          ? (1000 - now.getMilliseconds() + 20)
+          : ((60 - now.getSeconds()) * 1000 - now.getMilliseconds() + 50);
+        if (waitMs < 100) waitMs = 1000;
+        setTimeout(scheduleClockTick, waitMs);
+      }
+      scheduleClockTick();
+
+      // ================= BURN-IN PROTECTION =================
+      var shiftIndex = 0;
+      var shiftOffsets = [
+        [0, 0], [8, -6], [-8, 8], [10, 6], [-10, -8],
+        [4, 12], [-6, -12], [12, 0], [-12, 4], [0, -10]
+      ];
+
+      function runPixelShift() {
+        shiftIndex = (shiftIndex + 1) % shiftOffsets.length;
+        var dx = shiftOffsets[shiftIndex][0];
+        var dy = shiftOffsets[shiftIndex][1];
+        var tf = 'translate3d(' + dx + 'px, ' + dy + 'px, 0)';
+        clockShiftEl.style.webkitTransform = tf;
+        clockShiftEl.style.transform = tf;
+      }
+
+      if (shiftSec > 0) {
+        setInterval(runPixelShift, shiftSec * 1000);
+      }
+
+      function runPositionSwap() {
+        if (mode === 'split') {
+          stage.className = 'swapping';
+          setTimeout(function () {
+            splitClockOnRight = !splitClockOnRight;
+            applySplitGeometry();
+            stage.className = '';
+          }, 380);
+        } else {
+          body.className = body.className.replace(/\bfs-moving\b/g, '') + ' fs-moving';
+          setTimeout(function () {
+            fsPosIndex = (fsPosIndex + 1) % fsPositions.length;
+            var clean = body.className
+              .replace(/\bpos-(bl|br|tr|tl)\b/g, '')
+              .replace(/\bfs-moving\b/g, '')
+              .replace(/\s+/g, ' ')
+              .replace(/^\s+|\s+$/g, '');
+            body.className = clean + ' ' + fsPositions[fsPosIndex];
+          }, 480);
+        }
+      }
+
+      if (swapSec > 0) {
+        setInterval(runPositionSwap, swapSec * 1000);
+      }
+
+      // ================= LIGHTWEIGHT MICRO-CANVAS BLUR =================
+      function drawMicroBlur(canvas, img) {
+        if (bgMode !== 'blur' || !canvas || !img) return;
+        var iw = img.naturalWidth || img.width;
+        var ih = img.naturalHeight || img.height;
+        if (!iw || !ih) return;
+        try {
+          var ctx = canvas.getContext('2d');
+          if (!ctx) return;
+          var cw = canvas.width;
+          var ch = canvas.height;
+          var srcRatio = iw / ih;
+          var dstRatio = cw / ch;
+          var sx = 0, sy = 0, sw = iw, sh = ih;
+          if (srcRatio > dstRatio) {
+            sw = ih * dstRatio;
+            sx = (iw - sw) / 2;
+          } else {
+            sh = iw / dstRatio;
+            sy = (ih - sh) / 2;
+          }
+          ctx.clearRect(0, 0, cw, ch);
+          ctx.drawImage(img, sx, sy, sw, sh, 0, 0, cw, ch);
+        } catch (e) {
+          // Graceful fallback to pure black background
+        }
+      }
+
+      // ================= URL BUILDERS =================
+      function encodePathSegments(relPath) {
+        var parts = String(relPath || '').split('/');
+        var out = [];
+        for (var i = 0; i < parts.length; i++) {
+          out.push(encodeURIComponent(parts[i]));
+        }
+        return out.join('/');
+      }
+
+      function buildPhotosApiUrl() {
+        var qs = [];
+        if (CFG.token) qs.push('token=' + encodeURIComponent(CFG.token));
+        if (CFG.url_has_source_override) {
+          qs.push('source=' + encodeURIComponent(CFG.source));
+          if (CFG.lib) qs.push('lib=' + encodeURIComponent(CFG.lib));
+          if (CFG.albums && CFG.albums.length) {
+            qs.push('albums=' + encodeURIComponent(CFG.albums.join(',')));
+          }
+        }
+        if (CFG.url_has_cache_override) {
+          qs.push('cache_only=' + (CFG.cache_only ? '1' : '0'));
+        }
+        if (!CFG.recursive) {
+          qs.push('recursive=0');
+        }
+        qs.push('_t=' + String(new Date().getTime()));
+        return '/api/wallpanel/photos?' + qs.join('&');
+      }
+
+      function buildImageUrl(item) {
+        var qs = [];
+        if (item.l) qs.push('lib=' + encodeURIComponent(item.l));
+        if (item.v) qs.push('v=' + encodeURIComponent(item.v));
+        if (CFG.token) qs.push('token=' + encodeURIComponent(CFG.token));
+        if (CFG.url_has_source_override) {
+          qs.push('scope_source=' + encodeURIComponent(CFG.source));
+          if (CFG.lib) qs.push('scope_lib=' + encodeURIComponent(CFG.lib));
+          if (CFG.albums && CFG.albums.length) {
+            qs.push('scope_albums=' + encodeURIComponent(CFG.albums.join(',')));
+          }
+        }
+        if (CFG.url_has_cache_override) {
+          qs.push('cache_only=' + (CFG.cache_only ? '1' : '0'));
+        }
+        if (!CFG.recursive) {
+          qs.push('recursive=0');
+        }
+        return '/api/wallpanel/image/' + encodePathSegments(item.p) + '?' + qs.join('&');
+      }
+
+      // ================= PLAYLIST & SHUFFLE BAG =================
+      function buildDeck() {
+        deck = [];
+        var i;
+        for (i = 0; i < playlist.length; i++) {
+          deck.push(playlist[i]);
+        }
+        if (orderMode === 'random' && deck.length > 1) {
+          for (i = deck.length - 1; i > 0; i--) {
+            var j = Math.floor(Math.random() * (i + 1));
+            var tmp = deck[i];
+            deck[i] = deck[j];
+            deck[j] = tmp;
+          }
+          // Avoid immediate repeat across shuffle cycle boundary
+          if (lastShownKey && deck.length > 1 && (deck[0].l + '::' + deck[0].p) === lastShownKey) {
+            var swapTmp = deck[0];
+            deck[0] = deck[deck.length - 1];
+            deck[deck.length - 1] = swapTmp;
+          }
+        }
+        deckPos = 0;
+      }
+
+      function nextItem() {
+        if (!playlist.length) return null;
+        if (!deck.length || deckPos >= deck.length) {
+          buildDeck();
+        }
+        var it = deck[deckPos];
+        deckPos += 1;
+        return it;
+      }
+
+      // ================= MEMORY-SAFE SLOT MANAGEMENT =================
+      function clearSlot(idx) {
+        if (idx < 0 || idx > 1) return;
+        var img = slots[idx];
+        img.onload = null;
+        img.onerror = null;
+        img.style.webkitTransition = '';
+        img.style.transition = '';
+        img.className = 'slide-img';
+        img.src = BLANK_GIF;
+        if (bgMode === 'blur') {
+          blurCanvases[idx].className = 'blur-canvas';
+        }
+      }
+
+      function scheduleNextSlide(delayMs) {
+        if (stoppedByDisable) return;
+        if (slideTimer) {
+          clearTimeout(slideTimer);
+          slideTimer = null;
+        }
+        slideTimer = setTimeout(loadNextSlide, delayMs);
+      }
+
+      function getBackoffMs() {
+        var table = [3000, 6000, 15000, 30000, 60000];
+        var idx = Math.min(consecutiveErrors, table.length - 1);
+        return table[idx];
+      }
+
+      function activateLoadedSlot(nextIdx, prevIdx, item) {
+        var nextImg = slots[nextIdx];
+        var nextCanvas = blurCanvases[nextIdx];
+
+        if (bgMode === 'blur') {
+          drawMicroBlur(nextCanvas, nextImg);
+        }
+
+        // Set subtle motion duration to match display interval
+        if (motionMode === 'subtle') {
+          var durSec = Math.max(8, Math.round(intervalMs / 1000) + 2);
+          var trPart = transitionMode === 'fade'
+            ? 'opacity 0.85s ease-in-out, '
+            : (transitionMode === 'dip' ? 'opacity 0.42s ease-in-out, ' : '');
+          nextImg.style.webkitTransition = trPart + '-webkit-transform ' + durSec + 's linear';
+          nextImg.style.transition = trPart + 'transform ' + durSec + 's linear';
+          void nextImg.offsetWidth;
+        }
+
+        lastShownKey = item.l + '::' + item.p;
+        activeSlotIdx = nextIdx;
+        setStatusNote('');
+
+        if (transitionMode === 'dip' && prevIdx >= 0 && prevIdx !== nextIdx) {
+          slots[prevIdx].className = 'slide-img';
+          if (bgMode === 'blur') blurCanvases[prevIdx].className = 'blur-canvas';
+          setTimeout(function () {
+            clearSlot(prevIdx);
+            nextImg.className = 'slide-img active' + (motionMode === 'subtle' ? ' motion-run' : '');
+            if (bgMode === 'blur') nextCanvas.className = 'blur-canvas visible';
+          }, 440);
+        } else if (transitionMode === 'none') {
+          nextImg.className = 'slide-img active' + (motionMode === 'subtle' ? ' motion-run' : '');
+          if (bgMode === 'blur') nextCanvas.className = 'blur-canvas visible';
+          if (prevIdx >= 0 && prevIdx !== nextIdx) {
+            clearSlot(prevIdx);
+          }
+        } else {
+          // Smooth crossfade (fade)
+          nextImg.className = 'slide-img active' + (motionMode === 'subtle' ? ' motion-run' : '');
+          if (bgMode === 'blur') nextCanvas.className = 'blur-canvas visible';
+          if (prevIdx >= 0 && prevIdx !== nextIdx) {
+            slots[prevIdx].className = 'slide-img';
+            if (bgMode === 'blur') blurCanvases[prevIdx].className = 'blur-canvas';
+            setTimeout(function () {
+              if (activeSlotIdx !== prevIdx) {
+                clearSlot(prevIdx);
+              }
+            }, 950);
+          }
+        }
+
+        // Single-photo playlist: no need to keep reloading the same file
+        if (playlist.length > 1) {
+          scheduleNextSlide(intervalMs);
+        }
+      }
+
+      function loadNextSlide() {
+        if (stoppedByDisable) return;
+        if (!playlist.length) {
+          scheduleNextSlide(15000);
+          return;
+        }
+
+        var item = nextItem();
+        if (!item) {
+          scheduleNextSlide(15000);
+          return;
+        }
+
+        var prevIdx = activeSlotIdx;
+        var nextIdx = (prevIdx === 0) ? 1 : 0;
+        var nextImg = slots[nextIdx];
+        var finished = false;
+        var loadTimeout = null;
+
+        function onLoadFailure() {
+          if (finished) return;
+          finished = true;
+          if (loadTimeout) {
+            clearTimeout(loadTimeout);
+            loadTimeout = null;
+          }
+          nextImg.onload = null;
+          nextImg.onerror = null;
+          nextImg.className = 'slide-img';
+          nextImg.src = BLANK_GIF;
+          consecutiveErrors += 1;
+          scheduleNextSlide(getBackoffMs());
+        }
+
+        nextImg.onload = function () {
+          if (finished) return;
+          finished = true;
+          if (loadTimeout) {
+            clearTimeout(loadTimeout);
+            loadTimeout = null;
+          }
+          nextImg.onload = null;
+          nextImg.onerror = null;
+          consecutiveErrors = 0;
+          activateLoadedSlot(nextIdx, prevIdx, item);
+        };
+
+        nextImg.onerror = onLoadFailure;
+
+        loadTimeout = setTimeout(onLoadFailure, 15000);
+
+        nextImg.className = 'slide-img';
+        nextImg.src = buildImageUrl(item);
+      }
+
+      // ================= PLAYLIST FETCH & BACKGROUND REFRESH =================
+      function fetchPlaylist(isInitial) {
+        if (stoppedByDisable) return;
+        var xhr = new XMLHttpRequest();
+        xhr.open('GET', buildPhotosApiUrl(), true);
+        xhr.timeout = 15000;
+
+        xhr.onreadystatechange = function () {
+          if (xhr.readyState !== 4) return;
+
+          if (xhr.status === 404) {
+            // Admin disabled WallPanel in Settings
+            stoppedByDisable = true;
+            if (slideTimer) clearTimeout(slideTimer);
+            if (refreshTimer) clearTimeout(refreshTimer);
+            clearSlot(0);
+            clearSlot(1);
+            activeSlotIdx = -1;
+            setStatusNote('Слайдшоу отключено в настройках Pixie');
+            return;
+          }
+
+          if (xhr.status >= 200 && xhr.status < 300) {
+            try {
+              var data = JSON.parse(xhr.responseText);
+              // If admin updated visual/source settings in Pixie, reload cleanly
+              if (!isInitial && initialConfigSig && data.config_sig && data.config_sig !== initialConfigSig) {
+                window.location.reload();
+                return;
+              }
+              var newItems = (data && data.items && data.items.length) ? data.items : [];
+              playlist = newItems;
+              consecutiveErrors = 0;
+
+              if (!playlist.length) {
+                clearSlot(0);
+                clearSlot(1);
+                activeSlotIdx = -1;
+                setStatusNote(
+                  data.cache_only
+                    ? 'Нет готовых фото в кэше 1200px для выбранного источника'
+                    : 'Нет фотографий для показа'
+                );
+              } else {
+                buildDeck();
+                if (isInitial || activeSlotIdx === -1) {
+                  loadNextSlide();
+                } else if (playlist.length > 1 && !slideTimer) {
+                  scheduleNextSlide(intervalMs);
+                }
+              }
+            } catch (e) {
+              // Keep existing playlist on parse error
+            }
+            scheduleRefresh(refreshMs);
+          } else {
+            // Temporary network / NAS outage: keep running with existing playlist
+            if (isInitial && !playlist.length) {
+              consecutiveErrors += 1;
+              setStatusNote('Ожидание подключения к Pixie...');
+              scheduleRefresh(getBackoffMs());
+            } else {
+              scheduleRefresh(Math.min(refreshMs, 60000));
+            }
+          }
+        };
+
+        xhr.ontimeout = function () {
+          if (isInitial && !playlist.length) {
+            consecutiveErrors += 1;
+            setStatusNote('Ожидание подключения к Pixie...');
+            scheduleRefresh(getBackoffMs());
+          } else {
+            scheduleRefresh(Math.min(refreshMs, 60000));
+          }
+        };
+
+        try {
+          xhr.send(null);
+        } catch (e) {
+          scheduleRefresh(15000);
+        }
+      }
+
+      function scheduleRefresh(delayMs) {
+        if (stoppedByDisable) return;
+        if (refreshTimer) {
+          clearTimeout(refreshTimer);
+          refreshTimer = null;
+        }
+        refreshTimer = setTimeout(function () {
+          fetchPlaylist(false);
+        }, delayMs);
+      }
+
+      fetchPlaylist(true);
+    })();
+  </script>
+</body>
+</html>

@@ -625,6 +625,10 @@
             <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
             <span data-i18n="tab_exports">Экспорт</span>
           </button>
+          <button type="button" data-settings-tab="wallpanel" onclick="switchSettingsTab('wallpanel')" class="admin-only-setting settings-tab-btn whitespace-nowrap flex items-center gap-2 px-3 py-2 text-xs tracking-wider uppercase border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#1e1e1e] hover:border-stone-400 dark:hover:border-stone-600 transition text-left">
+            <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+            <span data-i18n="tab_wallpanel">Слайдшоу</span>
+          </button>
           <div class="md:mt-auto px-2 py-1 text-[11px] text-stone-400 dark:text-stone-500 whitespace-nowrap flex items-center gap-1">
             <span data-i18n="app_version_label">Версия программы:</span>
             <span class="font-mono text-stone-500 dark:text-stone-400">{{ app_version }}</span>
@@ -1298,6 +1302,208 @@
               </div>
             </div>
           </div>
+
+          <!-- ВКЛАДКА 8: СЛАЙДШОУ (WALLPANEL / FIRE 7) -->
+          <div id="settings-panel-wallpanel" class="admin-only-setting settings-tab-panel hidden space-y-5">
+            <div class="space-y-4">
+              <div class="flex items-center justify-between gap-2">
+                <h3 class="text-xs tracking-[0.2em] uppercase font-semibold text-stone-500" data-i18n="wp_title">Лёгкое слайдшоу (WallPanel / Fire 7)</h3>
+              </div>
+
+              <!-- Главный выключатель -->
+              <div class="bg-stone-50 dark:bg-[#202020] border border-stone-200 dark:border-stone-800 p-4 space-y-2">
+                <label class="flex items-center gap-3 cursor-pointer">
+                  <input id="opt-wp-enabled" type="checkbox" onchange="onWallpanelEnabledToggle()" class="w-4 h-4 accent-stone-900 dark:accent-stone-200">
+                  <span class="text-xs font-semibold uppercase tracking-wider text-stone-800 dark:text-stone-100" data-i18n="wp_enable_label">Включить режим слайдшоу (/wallpanel)</span>
+                </label>
+                <p class="text-[11px] text-stone-500 dark:text-stone-400 leading-relaxed" data-i18n="wp_enable_desc">По умолчанию выключено. Работает на том же порту без отдельного контейнера и без фоновой нагрузки. В слайдшоу попадают строго только фотографии (видео и обложки видео исключаются), переиспользуется существующий кэш 1200px WebP.</p>
+              </div>
+
+              <div id="wp-config-body" class="space-y-4 transition-opacity">
+                <!-- Источник фотографий и кэш -->
+                <div class="bg-stone-50 dark:bg-[#202020] border border-stone-200 dark:border-stone-800 p-4 space-y-3">
+                  <div class="text-xs font-semibold uppercase tracking-wider text-stone-600 dark:text-stone-300" data-i18n="wp_source_section">Источник фотографий и кэш</div>
+
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div class="space-y-1">
+                      <label for="opt-wp-source" class="text-[11px] uppercase tracking-wider text-stone-500" data-i18n="wp_source_label">Что показывать</label>
+                      <select id="opt-wp-source" onchange="onWallpanelSourceChange()" class="w-full border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#121212] px-3 py-2 text-xs">
+                        <option value="all" data-i18n="wp_source_all">Все фотографии (все библиотеки)</option>
+                        <option value="library" data-i18n="wp_source_library">Выбранная библиотека</option>
+                        <option value="albums" data-i18n="wp_source_albums">Выбранные альбомы (один или несколько)</option>
+                      </select>
+                    </div>
+
+                    <div id="wp-lib-select-wrap" class="hidden space-y-1">
+                      <label for="opt-wp-lib" class="text-[11px] uppercase tracking-wider text-stone-500" data-i18n="wp_lib_label">Фотобиблиотека</label>
+                      <select id="opt-wp-lib" onchange="onWallpanelSourceChange()" class="w-full border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#121212] px-3 py-2 text-xs"></select>
+                    </div>
+                  </div>
+
+                  <!-- Выбор одного или нескольких альбомов -->
+                  <div id="wp-albums-picker-wrap" class="hidden space-y-2 pt-1">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                      <div class="flex flex-wrap items-center gap-2">
+                        <select id="wp-albums-lib-filter" onchange="renderWallpanelAlbumsPicker()" class="border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#121212] px-2.5 py-1 text-xs"></select>
+                        <input id="wp-albums-search" type="text" oninput="renderWallpanelAlbumsPicker()" placeholder="Поиск альбома..." data-i18n-placeholder="wp_albums_search" class="border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#121212] px-2.5 py-1 text-xs w-44" />
+                      </div>
+                      <div class="flex items-center gap-2 text-[11px]">
+                        <button type="button" onclick="toggleAllWallpanelAlbums(true)" class="underline text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-white" data-i18n="wp_select_all">Выбрать все</button>
+                        <span class="text-stone-300 dark:text-stone-700">|</span>
+                        <button type="button" onclick="toggleAllWallpanelAlbums(false)" class="underline text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-white" data-i18n="wp_clear_all">Снять все</button>
+                      </div>
+                    </div>
+                    <div id="wp-albums-list" class="max-h-48 overflow-y-auto bg-white dark:bg-[#121212] border border-stone-200 dark:border-stone-800 p-2 space-y-1 text-xs"></div>
+                    <div id="wp-albums-selected-count" class="text-[11px] text-stone-500"></div>
+                  </div>
+
+                  <label class="flex items-start gap-2.5 pt-1 cursor-pointer">
+                    <input id="opt-wp-cache-only" type="checkbox" class="mt-0.5 w-4 h-4 accent-stone-900 dark:accent-stone-200">
+                    <span class="text-xs text-stone-700 dark:text-stone-300 leading-snug">
+                      <span class="font-medium" data-i18n="wp_cache_only_label">Только готовые фото из кэша 1200px (0% нагрузки на CPU NAS)</span>
+                      <span class="block text-[11px] text-stone-500 dark:text-stone-400" data-i18n="wp_cache_only_desc">Если включено — показываются только фото с уже созданным кэшем 1200px. Если выключено — готовые берутся из кэша, а отсутствующие один раз догенерируются в общий кэш Pixie.</span>
+                    </span>
+                  </label>
+
+                  <div class="flex flex-wrap items-center gap-3 pt-1">
+                    <button type="button" onclick="checkWallpanelStats()" id="wp-stats-btn" class="border border-stone-300 dark:border-stone-700 hover:border-stone-800 dark:hover:border-stone-300 px-3 py-1.5 text-[11px] uppercase tracking-wider transition" data-i18n="wp_btn_check_stats">Проверить кэш и число фото</button>
+                    <span id="wp-stats-text" class="text-xs text-stone-500 dark:text-stone-400"></span>
+                  </div>
+                </div>
+
+                <!-- Внешний вид, переходы и длительность -->
+                <div class="bg-stone-50 dark:bg-[#202020] border border-stone-200 dark:border-stone-800 p-4 space-y-3">
+                  <div class="text-xs font-semibold uppercase tracking-wider text-stone-600 dark:text-stone-300" data-i18n="wp_display_section">Отображение, переходы и длительность (Fire 7)</div>
+
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div class="space-y-1">
+                      <label for="opt-wp-mode" class="text-[11px] uppercase tracking-wider text-stone-500" data-i18n="wp_mode_label">Режим экрана</label>
+                      <select id="opt-wp-mode" onchange="onWallpanelModeChange()" class="w-full border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#121212] px-3 py-2 text-xs">
+                        <option value="split" data-i18n="wp_mode_split">Сплит-экран (часы сбоку + фото)</option>
+                        <option value="fullscreen" data-i18n="wp_mode_fullscreen">На весь экран (часы с мягким затемнением поверх фото)</option>
+                      </select>
+                    </div>
+
+                    <div id="wp-ratio-wrap" class="space-y-1">
+                      <div class="flex items-center justify-between">
+                        <label for="opt-wp-ratio" class="text-[11px] uppercase tracking-wider text-stone-500" data-i18n="wp_ratio_label">Пропорция (часы / фото)</label>
+                        <span id="wp-ratio-value" class="text-[11px] font-mono text-stone-700 dark:text-stone-300">35% / 65%</span>
+                      </div>
+                      <input id="opt-wp-ratio" type="range" min="28" max="50" step="1" value="35" oninput="updateWallpanelRatioLabel()" class="w-full accent-stone-900 dark:accent-stone-200" />
+                    </div>
+
+                    <div class="space-y-1">
+                      <label for="opt-wp-bg" class="text-[11px] uppercase tracking-wider text-stone-500" data-i18n="wp_bg_label">Фон вокруг фото</label>
+                      <select id="opt-wp-bg" class="w-full border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#121212] px-3 py-2 text-xs">
+                        <option value="black" data-i18n="wp_bg_black">Чисто чёрный (минимум нагрузки)</option>
+                        <option value="blur" data-i18n="wp_bg_blur">Мягкое размытие (лёгкий canvas)</option>
+                      </select>
+                    </div>
+
+                    <div class="space-y-1">
+                      <label for="opt-wp-order" class="text-[11px] uppercase tracking-wider text-stone-500" data-i18n="wp_order_label">Порядок показа</label>
+                      <select id="opt-wp-order" class="w-full border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#121212] px-3 py-2 text-xs">
+                        <option value="random" data-i18n="wp_order_random">Случайный (без повторов)</option>
+                        <option value="sequential" data-i18n="wp_order_seq">Последовательный</option>
+                      </select>
+                    </div>
+
+                    <div class="space-y-1">
+                      <label for="opt-wp-interval" class="text-[11px] uppercase tracking-wider text-stone-500" data-i18n="wp_interval_label">Продолжительность показа одного фото (сек)</label>
+                      <div class="flex items-center gap-1.5">
+                        <input id="opt-wp-interval" type="number" min="5" max="3600" value="20" class="w-24 border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#121212] px-2.5 py-2 text-xs font-mono" />
+                        <button type="button" onclick="setWallpanelIntervalPreset(10)" class="border border-stone-300 dark:border-stone-700 hover:border-stone-700 px-2 py-1.5 text-[11px] font-mono">10с</button>
+                        <button type="button" onclick="setWallpanelIntervalPreset(15)" class="border border-stone-300 dark:border-stone-700 hover:border-stone-700 px-2 py-1.5 text-[11px] font-mono">15с</button>
+                        <button type="button" onclick="setWallpanelIntervalPreset(20)" class="border border-stone-300 dark:border-stone-700 hover:border-stone-700 px-2 py-1.5 text-[11px] font-mono">20с</button>
+                        <button type="button" onclick="setWallpanelIntervalPreset(30)" class="border border-stone-300 dark:border-stone-700 hover:border-stone-700 px-2 py-1.5 text-[11px] font-mono">30с</button>
+                        <button type="button" onclick="setWallpanelIntervalPreset(60)" class="border border-stone-300 dark:border-stone-700 hover:border-stone-700 px-2 py-1.5 text-[11px] font-mono">60с</button>
+                      </div>
+                    </div>
+
+                    <div class="space-y-1">
+                      <label for="opt-wp-transition" class="text-[11px] uppercase tracking-wider text-stone-500" data-i18n="wp_transition_label">Вариант перехода</label>
+                      <select id="opt-wp-transition" class="w-full border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#121212] px-3 py-2 text-xs">
+                        <option value="fade" data-i18n="wp_tr_fade">Плавное растворение (Crossfade)</option>
+                        <option value="dip" data-i18n="wp_tr_dip">Затухание через чёрный</option>
+                        <option value="none" data-i18n="wp_tr_none">Мгновенная смена (без анимации)</option>
+                      </select>
+                    </div>
+
+                    <div class="space-y-1 sm:col-span-2">
+                      <label for="opt-wp-motion" class="text-[11px] uppercase tracking-wider text-stone-500" data-i18n="wp_motion_label">Движение фото во время показа</label>
+                      <select id="opt-wp-motion" class="w-full sm:w-1/2 border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#121212] px-3 py-2 text-xs">
+                        <option value="off" data-i18n="wp_motion_off">Выкл (статика, рекомендуется для Fire 7)</option>
+                        <option value="subtle" data-i18n="wp_motion_subtle">Лёгкий медленный зум (~4%)</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Часы и защита от выгорания -->
+                <div class="bg-stone-50 dark:bg-[#202020] border border-stone-200 dark:border-stone-800 p-4 space-y-3">
+                  <div class="text-xs font-semibold uppercase tracking-wider text-stone-600 dark:text-stone-300" data-i18n="wp_clock_section">Часы, дата и защита от выгорания</div>
+                  <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div class="space-y-1">
+                      <label for="opt-wp-locale" class="text-[11px] uppercase tracking-wider text-stone-500" data-i18n="wp_locale_label">Локаль даты</label>
+                      <input id="opt-wp-locale" type="text" value="ru-RU" placeholder="ru-RU" class="w-full border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#121212] px-2.5 py-2 text-xs font-mono" />
+                    </div>
+                    <div class="space-y-1">
+                      <label for="opt-wp-tz" class="text-[11px] uppercase tracking-wider text-stone-500" data-i18n="wp_tz_label">Часовой пояс (IANA)</label>
+                      <input id="opt-wp-tz" type="text" value="" placeholder="Europe/Moscow" class="w-full border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#121212] px-2.5 py-2 text-xs font-mono" />
+                    </div>
+                    <div class="flex items-end pb-2">
+                      <label class="flex items-center gap-2 cursor-pointer text-xs text-stone-700 dark:text-stone-300">
+                        <input id="opt-wp-seconds" type="checkbox" class="w-4 h-4 accent-stone-900 dark:accent-stone-200">
+                        <span data-i18n="wp_seconds_label">Показывать секунды</span>
+                      </label>
+                    </div>
+                    <div class="space-y-1">
+                      <label for="opt-wp-swap" class="text-[11px] uppercase tracking-wider text-stone-500" data-i18n="wp_swap_label">Смена сторон / углов (сек, 0=выкл)</label>
+                      <input id="opt-wp-swap" type="number" min="0" max="86400" value="600" class="w-full border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#121212] px-2.5 py-2 text-xs font-mono" />
+                    </div>
+                    <div class="space-y-1">
+                      <label for="opt-wp-shift" class="text-[11px] uppercase tracking-wider text-stone-500" data-i18n="wp_shift_label">Сдвиг пикселей (сек, 0=выкл)</label>
+                      <input id="opt-wp-shift" type="number" min="0" max="3600" value="60" class="w-full border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#121212] px-2.5 py-2 text-xs font-mono" />
+                    </div>
+                    <div class="space-y-1">
+                      <label for="opt-wp-refresh" class="text-[11px] uppercase tracking-wider text-stone-500" data-i18n="wp_refresh_label">Обновление списка (сек)</label>
+                      <input id="opt-wp-refresh" type="number" min="60" max="86400" value="1800" class="w-full border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#121212] px-2.5 py-2 text-xs font-mono" />
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Доступ и готовая ссылка -->
+                <div class="bg-stone-50 dark:bg-[#202020] border border-stone-200 dark:border-stone-800 p-4 space-y-3">
+                  <div class="text-xs font-semibold uppercase tracking-wider text-stone-600 dark:text-stone-300" data-i18n="wp_access_section">Доступ и ссылка для WallPanel (Screensaver URL)</div>
+
+                  <div class="flex flex-wrap items-center gap-2">
+                    <input id="opt-wp-token" type="text" oninput="updateWallpanelUrlPreview()" placeholder="Токен доступа" data-i18n-placeholder="wp_token_placeholder" class="flex-1 min-w-[200px] border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#121212] px-3 py-2 text-xs font-mono" />
+                    <button type="button" onclick="generateWallpanelToken()" class="border border-stone-300 dark:border-stone-700 hover:border-stone-800 dark:hover:border-stone-300 px-3 py-2 text-[11px] uppercase tracking-wider transition" data-i18n="wp_btn_gen_token">Сгенерировать</button>
+                  </div>
+
+                  <label class="flex items-center gap-2.5 cursor-pointer text-xs text-stone-700 dark:text-stone-300">
+                    <input id="opt-wp-allow-no-auth" type="checkbox" onchange="updateWallpanelUrlPreview()" class="w-4 h-4 accent-stone-900 dark:accent-stone-200">
+                    <span data-i18n="wp_allow_no_auth_label">Разрешить доступ без токена (только для доверенной домашней сети)</span>
+                  </label>
+
+                  <div class="space-y-1.5 pt-1">
+                    <label for="wp-url-preview" class="text-[11px] uppercase tracking-wider text-stone-500" data-i18n="wp_url_label">Готовая ссылка для WallPanel</label>
+                    <div class="flex flex-wrap items-center gap-2">
+                      <input id="wp-url-preview" type="text" readonly class="flex-1 min-w-[220px] border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#121212] px-3 py-2 text-[11px] font-mono text-stone-700 dark:text-stone-200" />
+                      <button type="button" onclick="copyWallpanelUrl()" id="wp-copy-btn" class="border border-stone-300 dark:border-stone-700 hover:border-stone-800 dark:hover:border-stone-300 px-3 py-2 text-[11px] uppercase tracking-wider transition" data-i18n="wp_btn_copy">Копировать</button>
+                      <a id="wp-preview-link" href="/wallpanel" target="_blank" rel="noopener" class="border border-stone-300 dark:border-stone-700 hover:border-stone-800 dark:hover:border-stone-300 px-3 py-2 text-[11px] uppercase tracking-wider transition inline-block" data-i18n="wp_btn_preview">Предпросмотр</a>
+                    </div>
+                    <p class="text-[11px] text-stone-500 dark:text-stone-400" data-i18n="wp_url_hint">Все настройки выше применяются автоматически к этой ссылке — при смене альбомов или режима на сервере перебивать URL на планшете не нужно.</p>
+                  </div>
+                </div>
+              </div>
+
+              <div class="flex flex-wrap items-center gap-3 pt-1">
+                <button type="button" onclick="saveWallpanelSettings()" class="bg-stone-900 hover:bg-black dark:bg-stone-100 dark:hover:bg-white dark:text-stone-900 text-white px-5 py-2.5 text-xs tracking-[0.15em] uppercase transition" data-i18n="wp_btn_save">Сохранить настройки слайдшоу</button>
+                <span id="wp-saved-msg" class="hidden text-xs text-green-600 dark:text-green-400" data-i18n="saved_msg">Сохранено</span>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -1553,6 +1759,64 @@
         tip_optimize_cache: 'Удаляет превью, транскоды и метаданные файлов, которых больше нет в библиотеках (или изменился mtime), битые .tmp.mp4 и лишний видеокэш сверх лимита. Запускается вручную, чтобы не нагружать диск при большой базе.',
         tip_clear_cache: 'Полностью удаляет все сгенерированные превью и транскодированные видео. Настройки, библиотеки и пользователи сохраняются.',
         tip_pregen: 'Заранее создаёт миниатюры (400px и 1200px) и кэширует EXIF/видео-метаданные для всех файлов, чтобы галерея открывалась мгновенно.',
+        tab_wallpanel: 'Слайдшоу',
+        wp_title: 'Лёгкое слайдшоу (WallPanel / Fire 7)',
+        wp_enable_label: 'Включить режим слайдшоу (/wallpanel)',
+        wp_enable_desc: 'По умолчанию выключено. Работает на том же порту без отдельного контейнера и без фоновой нагрузки. В слайдшоу попадают строго только фотографии (видео и обложки видео исключаются), переиспользуется существующий кэш 1200px WebP.',
+        wp_source_section: 'Источник фотографий и кэш',
+        wp_source_label: 'Что показывать',
+        wp_source_all: 'Все фотографии (все библиотеки)',
+        wp_source_library: 'Выбранная библиотека',
+        wp_source_albums: 'Выбранные альбомы (один или несколько)',
+        wp_lib_label: 'Фотобиблиотека',
+        wp_albums_search: 'Поиск альбома...',
+        wp_select_all: 'Выбрать все',
+        wp_clear_all: 'Снять все',
+        wp_cache_only_label: 'Только готовые фото из кэша 1200px (0% нагрузки на CPU NAS)',
+        wp_cache_only_desc: 'Если включено — показываются только фото с уже созданным кэшем 1200px. Если выключено — готовые берутся из кэша, а отсутствующие один раз догенерируются в общий кэш Pixie.',
+        wp_btn_check_stats: 'Проверить кэш и число фото',
+        wp_display_section: 'Отображение, переходы и длительность (Fire 7)',
+        wp_mode_label: 'Режим экрана',
+        wp_mode_split: 'Сплит-экран (часы сбоку + фото)',
+        wp_mode_fullscreen: 'На весь экран (часы с мягким затемнением поверх фото)',
+        wp_ratio_label: 'Пропорция (часы / фото)',
+        wp_bg_label: 'Фон вокруг фото',
+        wp_bg_black: 'Чисто чёрный (минимум нагрузки)',
+        wp_bg_blur: 'Мягкое размытие (лёгкий canvas)',
+        wp_order_label: 'Порядок показа',
+        wp_order_random: 'Случайный (без повторов)',
+        wp_order_seq: 'Последовательный',
+        wp_interval_label: 'Продолжительность показа одного фото (сек)',
+        wp_transition_label: 'Вариант перехода',
+        wp_tr_fade: 'Плавное растворение (Crossfade)',
+        wp_tr_dip: 'Затухание через чёрный',
+        wp_tr_none: 'Мгновенная смена (без анимации)',
+        wp_motion_label: 'Движение фото во время показа',
+        wp_motion_off: 'Выкл (статика, рекомендуется для Fire 7)',
+        wp_motion_subtle: 'Лёгкий медленный зум (~4%)',
+        wp_clock_section: 'Часы, дата и защита от выгорания',
+        wp_locale_label: 'Локаль даты',
+        wp_tz_label: 'Часовой пояс (IANA)',
+        wp_seconds_label: 'Показывать секунды',
+        wp_swap_label: 'Смена сторон / углов (сек, 0=выкл)',
+        wp_shift_label: 'Сдвиг пикселей (сек, 0=выкл)',
+        wp_refresh_label: 'Обновление списка (сек)',
+        wp_access_section: 'Доступ и ссылка для WallPanel (Screensaver URL)',
+        wp_token_placeholder: 'Токен доступа',
+        wp_btn_gen_token: 'Сгенерировать',
+        wp_allow_no_auth_label: 'Разрешить доступ без токена (только для доверенной домашней сети)',
+        wp_url_label: 'Готовая ссылка для WallPanel',
+        wp_btn_copy: 'Копировать',
+        wp_copied: 'Скопировано!',
+        wp_btn_preview: 'Предпросмотр',
+        wp_url_hint: 'Все настройки выше применяются автоматически к этой ссылке — при смене альбомов или режима на сервере перебивать URL на планшете не нужно.',
+        wp_btn_save: 'Сохранить настройки слайдшоу',
+        wp_all_libs_filter: 'Все фотобиблиотеки',
+        wp_no_photo_albums: 'Нет альбомов с фотографиями',
+        wp_selected_albums_prefix: 'Выбрано альбомов:',
+        wp_photos_short: 'фото',
+        wp_stats_checking: 'Подсчёт...',
+        wp_stats_fmt: 'Будет показано: {sel} фото (всего в источнике: {tot}, готово в кэше 1200px: {cached})',
         tip_users_access: 'Настройте, к каким библиотекам и альбомам имеет доступ каждый пользователь (белый или чёрный список папок).',
         cache_size: 'Размер кэша:',
         btn_pregen: 'Создать превью (400px / 1200px)',
@@ -1883,6 +2147,64 @@
         tip_filter_masks: 'Filename patterns such as *_thumb.*, ._*. Only hidden from display.',
         tip_video_limit: 'Maximum size of the transcoded video cache folder. When exceeded, least recently watched files are evicted automatically (LRU). Set to 0 for unlimited.',
         tip_optimize_cache: 'Removes orphaned previews, transcoded videos, and metadata for deleted/modified files, broken .tmp.mp4 files, and excess video cache beyond the limit. Run manually to avoid unnecessary disk scans on large libraries.',
+        tab_wallpanel: 'Slideshow',
+        wp_title: 'Lightweight Slideshow (WallPanel / Fire 7)',
+        wp_enable_label: 'Enable Slideshow Mode (/wallpanel)',
+        wp_enable_desc: 'Disabled by default. Runs on the same port without an extra container or background load. Strictly shows photos only (videos and video posters are excluded) and reuses the existing 1200px WebP cache.',
+        wp_source_section: 'Photo Source & Cache',
+        wp_source_label: 'Source',
+        wp_source_all: 'All photos (all libraries)',
+        wp_source_library: 'Selected library',
+        wp_source_albums: 'Selected albums (one or more)',
+        wp_lib_label: 'Photo Library',
+        wp_albums_search: 'Search albums...',
+        wp_select_all: 'Select all',
+        wp_clear_all: 'Clear all',
+        wp_cache_only_label: 'Only pre-cached 1200px photos (0% NAS CPU)',
+        wp_cache_only_desc: 'When enabled, only photos with an existing 1200px WebP cache file are shown. When disabled, cached files are reused and missing ones are generated once into Pixie cache.',
+        wp_btn_check_stats: 'Check cache & photo count',
+        wp_display_section: 'Display, Transitions & Duration (Fire 7)',
+        wp_mode_label: 'Screen Mode',
+        wp_mode_split: 'Split screen (clock side + photo)',
+        wp_mode_fullscreen: 'Fullscreen (clock with soft dark scrim over photo)',
+        wp_ratio_label: 'Ratio (clock / photo)',
+        wp_bg_label: 'Background around photo',
+        wp_bg_black: 'Pure black (lowest load)',
+        wp_bg_blur: 'Soft blur (lightweight canvas)',
+        wp_order_label: 'Order',
+        wp_order_random: 'Random (shuffle bag)',
+        wp_order_seq: 'Sequential',
+        wp_interval_label: 'Photo display duration (sec)',
+        wp_transition_label: 'Transition style',
+        wp_tr_fade: 'Smooth crossfade',
+        wp_tr_dip: 'Fade through black',
+        wp_tr_none: 'Instant switch (no animation)',
+        wp_motion_label: 'Photo motion during display',
+        wp_motion_off: 'Off (static, recommended for Fire 7)',
+        wp_motion_subtle: 'Subtle slow zoom (~4%)',
+        wp_clock_section: 'Clock, Date & Burn-in Protection',
+        wp_locale_label: 'Date Locale',
+        wp_tz_label: 'Timezone (IANA)',
+        wp_seconds_label: 'Show seconds',
+        wp_swap_label: 'Side / corner swap (sec, 0=off)',
+        wp_shift_label: 'Pixel shift (sec, 0=off)',
+        wp_refresh_label: 'Playlist refresh (sec)',
+        wp_access_section: 'Access & WallPanel Screensaver URL',
+        wp_token_placeholder: 'Access token',
+        wp_btn_gen_token: 'Generate',
+        wp_allow_no_auth_label: 'Allow without token (trusted LAN only)',
+        wp_url_label: 'Ready WallPanel URL',
+        wp_btn_copy: 'Copy',
+        wp_copied: 'Copied!',
+        wp_btn_preview: 'Preview',
+        wp_url_hint: 'All settings above apply automatically to this URL — no need to edit the URL on the tablet when changing albums or display mode.',
+        wp_btn_save: 'Save slideshow settings',
+        wp_all_libs_filter: 'All photo libraries',
+        wp_no_photo_albums: 'No albums with photos found',
+        wp_selected_albums_prefix: 'Selected albums:',
+        wp_photos_short: 'photos',
+        wp_stats_checking: 'Counting...',
+        wp_stats_fmt: 'Will show: {sel} photos (total in scope: {tot}, ready in 1200px cache: {cached})',
         tip_clear_cache: 'Completely deletes all generated previews and transcoded videos. Settings, libraries, and users are preserved.',
         tip_pregen: 'Pre-generates 400px & 1200px thumbnails and caches EXIF/video metadata for all files so the gallery loads instantly.',
         tip_users_access: 'Configure which libraries and albums each user can access (allowlist or blocklist).',
@@ -4916,6 +5238,7 @@
         resetLibraryForm();
         resetUserForm();
         renderHiddenAlbumsCheckboxes();
+        populateWallpanelSettingsForm();
         await loadUsersList();
       }
       document.getElementById('settings-modal').classList.remove('hidden');
@@ -5200,6 +5523,7 @@
       if (liteEl) {
         appSettings.lite_mode = !!liteEl.checked;
       }
+      collectWallpanelSettingsIntoAppSettings();
 
       const res = await fetch('/api/settings', {
         method: 'POST',
@@ -5268,6 +5592,339 @@
         setTimeout(() => msg.classList.add('hidden'), 3000);
       }
       await pollVideoPregenStatus();
+    }
+
+    // ==================== WALLPANEL SETTINGS ====================
+    let wallpanelSelectedAlbums = new Set();
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function getWallpanelPhotoLibraries() {
+      const libs = (adminLibraries && adminLibraries.length > 0)
+        ? adminLibraries
+        : (availableLibraries && availableLibraries.length > 0 ? availableLibraries : [{ id: 'default', name: 'Default', media_mode: 'all' }]);
+      return libs.filter(l => (l.media_mode || 'all') !== 'video');
+    }
+
+    function generateWallpanelToken() {
+      const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+      let out = '';
+      if (window.crypto && window.crypto.getRandomValues) {
+        const bytes = new Uint8Array(24);
+        window.crypto.getRandomValues(bytes);
+        for (let i = 0; i < bytes.length; i++) {
+          out += chars[bytes[i] % chars.length];
+        }
+      } else {
+        for (let i = 0; i < 24; i++) {
+          out += chars[Math.floor(Math.random() * chars.length)];
+        }
+      }
+      const el = document.getElementById('opt-wp-token');
+      if (el) {
+        el.value = out;
+        updateWallpanelUrlPreview();
+      }
+    }
+
+    function updateWallpanelRatioLabel() {
+      const el = document.getElementById('opt-wp-ratio');
+      const lbl = document.getElementById('wp-ratio-value');
+      if (!el || !lbl) return;
+      const v = Math.max(28, Math.min(50, parseInt(el.value, 10) || 35));
+      lbl.textContent = `${v}% / ${100 - v}%`;
+    }
+
+    function setWallpanelIntervalPreset(sec) {
+      const el = document.getElementById('opt-wp-interval');
+      if (el) el.value = sec;
+    }
+
+    function onWallpanelEnabledToggle() {
+      const enabledEl = document.getElementById('opt-wp-enabled');
+      const bodyEl = document.getElementById('wp-config-body');
+      const tokenEl = document.getElementById('opt-wp-token');
+      const noAuthEl = document.getElementById('opt-wp-allow-no-auth');
+      const isEnabled = !!(enabledEl && enabledEl.checked);
+      if (bodyEl) {
+        bodyEl.classList.toggle('opacity-50', !isEnabled);
+        bodyEl.classList.toggle('pointer-events-none', !isEnabled);
+      }
+      if (isEnabled && tokenEl && !tokenEl.value.trim() && !(noAuthEl && noAuthEl.checked)) {
+        generateWallpanelToken();
+      }
+      updateWallpanelUrlPreview();
+    }
+
+    function onWallpanelModeChange() {
+      const modeEl = document.getElementById('opt-wp-mode');
+      const ratioWrap = document.getElementById('wp-ratio-wrap');
+      if (ratioWrap && modeEl) {
+        ratioWrap.classList.toggle('hidden', modeEl.value !== 'split');
+      }
+    }
+
+    function onWallpanelSourceChange() {
+      const sourceEl = document.getElementById('opt-wp-source');
+      const libWrap = document.getElementById('wp-lib-select-wrap');
+      const albWrap = document.getElementById('wp-albums-picker-wrap');
+      const val = sourceEl ? sourceEl.value : 'all';
+      if (libWrap) libWrap.classList.toggle('hidden', val !== 'library');
+      if (albWrap) albWrap.classList.toggle('hidden', val !== 'albums');
+      if (val === 'albums') {
+        renderWallpanelAlbumsPicker();
+      }
+    }
+
+    function getWallpanelEligibleAlbums() {
+      const photoLibIds = new Set(getWallpanelPhotoLibraries().map(l => l.id));
+      return (allAlbumsCatalog || []).filter(a => {
+        const lid = a.lib_id || 'default';
+        if (!photoLibIds.has(lid)) return false;
+        if (typeof a.photo_count === 'number' && a.photo_count <= 0) return false;
+        return true;
+      });
+    }
+
+    function renderWallpanelAlbumsPicker() {
+      const listEl = document.getElementById('wp-albums-list');
+      const filterLibEl = document.getElementById('wp-albums-lib-filter');
+      const searchEl = document.getElementById('wp-albums-search');
+      const countEl = document.getElementById('wp-albums-selected-count');
+      if (!listEl) return;
+
+      const selectedLib = filterLibEl ? filterLibEl.value : '__all__';
+      const query = (searchEl ? searchEl.value : '').trim().toLowerCase();
+      const libNames = {};
+      getWallpanelPhotoLibraries().forEach(l => { libNames[l.id] = l.name || l.id; });
+
+      const eligible = getWallpanelEligibleAlbums();
+      const visible = eligible.filter(a => {
+        const lid = a.lib_id || 'default';
+        if (selectedLib !== '__all__' && lid !== selectedLib) return false;
+        if (query) {
+          const hay = `${a.label || ''} ${a.name || ''} ${libNames[lid] || ''}`.toLowerCase();
+          if (!hay.includes(query)) return false;
+        }
+        return true;
+      });
+
+      if (!visible.length) {
+        listEl.innerHTML = `<div class="py-3 text-center text-stone-400">${escapeHtml(t('wp_no_photo_albums'))}</div>`;
+      } else {
+        const showLibPrefix = getWallpanelPhotoLibraries().length > 1 && selectedLib === '__all__';
+        listEl.innerHTML = visible.map(a => {
+          const key = a.path;
+          const checked = wallpanelSelectedAlbums.has(key) ? 'checked' : '';
+          const lid = a.lib_id || 'default';
+          const prefix = showLibPrefix ? `<span class="text-stone-400 mr-1">[${escapeHtml(libNames[lid] || lid)}]</span>` : '';
+          const pCnt = typeof a.photo_count === 'number' ? `<span class="ml-auto text-[11px] font-mono text-stone-400 shrink-0">${a.photo_count} ${escapeHtml(t('wp_photos_short'))}</span>` : '';
+          return `
+            <label class="flex items-center gap-2 px-1.5 py-1 hover:bg-stone-100 dark:hover:bg-[#1e1e1e] cursor-pointer">
+              <input type="checkbox" value="${escapeHtml(key)}" ${checked} onchange="onWallpanelAlbumToggle(this.value, this.checked)" class="w-3.5 h-3.5 accent-stone-900 dark:accent-stone-200 shrink-0">
+              <span class="truncate text-stone-700 dark:text-stone-200">${prefix}${escapeHtml(a.label || a.name || key)}</span>
+              ${pCnt}
+            </label>
+          `;
+        }).join('');
+      }
+
+      if (countEl) {
+        countEl.textContent = `${t('wp_selected_albums_prefix')} ${wallpanelSelectedAlbums.size}`;
+      }
+    }
+
+    function onWallpanelAlbumToggle(key, isChecked) {
+      if (isChecked) wallpanelSelectedAlbums.add(key);
+      else wallpanelSelectedAlbums.delete(key);
+      const countEl = document.getElementById('wp-albums-selected-count');
+      if (countEl) {
+        countEl.textContent = `${t('wp_selected_albums_prefix')} ${wallpanelSelectedAlbums.size}`;
+      }
+    }
+
+    function toggleAllWallpanelAlbums(selectAll) {
+      const filterLibEl = document.getElementById('wp-albums-lib-filter');
+      const searchEl = document.getElementById('wp-albums-search');
+      const selectedLib = filterLibEl ? filterLibEl.value : '__all__';
+      const query = (searchEl ? searchEl.value : '').trim().toLowerCase();
+      const eligible = getWallpanelEligibleAlbums();
+      eligible.forEach(a => {
+        const lid = a.lib_id || 'default';
+        if (selectedLib !== '__all__' && lid !== selectedLib) return;
+        if (query && !(`${a.label || ''} ${a.name || ''}`.toLowerCase().includes(query))) return;
+        if (selectAll) wallpanelSelectedAlbums.add(a.path);
+        else wallpanelSelectedAlbums.delete(a.path);
+      });
+      renderWallpanelAlbumsPicker();
+    }
+
+    function updateWallpanelUrlPreview() {
+      const urlEl = document.getElementById('wp-url-preview');
+      const previewEl = document.getElementById('wp-preview-link');
+      const tokenEl = document.getElementById('opt-wp-token');
+      const noAuthEl = document.getElementById('opt-wp-allow-no-auth');
+      if (!urlEl) return;
+      const tok = tokenEl ? tokenEl.value.trim() : '';
+      const noAuth = !!(noAuthEl && noAuthEl.checked);
+      const suffix = (!noAuth && tok) ? `?token=${encodeURIComponent(tok)}` : (tok ? `?token=${encodeURIComponent(tok)}` : '');
+      const fullUrl = `${window.location.origin}/wallpanel${suffix}`;
+      urlEl.value = fullUrl;
+      if (previewEl) {
+        previewEl.href = `/wallpanel${suffix}`;
+      }
+    }
+
+    async function copyWallpanelUrl() {
+      const urlEl = document.getElementById('wp-url-preview');
+      const btn = document.getElementById('wp-copy-btn');
+      if (!urlEl || !urlEl.value) return;
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(urlEl.value);
+        } else {
+          urlEl.select();
+          document.execCommand('copy');
+        }
+        if (btn) {
+          const prev = btn.textContent;
+          btn.textContent = t('wp_copied');
+          setTimeout(() => { btn.textContent = prev; }, 1800);
+        }
+      } catch (e) {}
+    }
+
+    function populateWallpanelSettingsForm() {
+      const photoLibs = getWallpanelPhotoLibraries();
+      const libSelect = document.getElementById('opt-wp-lib');
+      if (libSelect) {
+        libSelect.innerHTML = photoLibs.map(l => `<option value="${escapeHtml(l.id)}">${escapeHtml(l.name || l.id)}</option>`).join('');
+      }
+      const filterSelect = document.getElementById('wp-albums-lib-filter');
+      if (filterSelect) {
+        filterSelect.innerHTML = `<option value="__all__">${escapeHtml(t('wp_all_libs_filter'))}</option>` +
+          photoLibs.map(l => `<option value="${escapeHtml(l.id)}">${escapeHtml(l.name || l.id)}</option>`).join('');
+      }
+
+      const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+      const setChk = (id, v) => { const el = document.getElementById(id); if (el) el.checked = !!v; };
+
+      setChk('opt-wp-enabled', !!appSettings.wallpanel_enabled);
+      setVal('opt-wp-source', appSettings.wallpanel_source || 'all');
+      if (libSelect) {
+        const savedLib = appSettings.wallpanel_lib || (photoLibs[0] ? photoLibs[0].id : 'default');
+        libSelect.value = photoLibs.some(l => l.id === savedLib) ? savedLib : (photoLibs[0] ? photoLibs[0].id : 'default');
+      }
+      wallpanelSelectedAlbums = new Set(Array.isArray(appSettings.wallpanel_albums) ? appSettings.wallpanel_albums : []);
+      setChk('opt-wp-cache-only', !!appSettings.wallpanel_cache_only);
+      setVal('opt-wp-mode', appSettings.wallpanel_mode || 'split');
+      setVal('opt-wp-ratio', appSettings.wallpanel_ratio !== undefined ? appSettings.wallpanel_ratio : 35);
+      setVal('opt-wp-bg', appSettings.wallpanel_bg || 'black');
+      setVal('opt-wp-order', appSettings.wallpanel_order || 'random');
+      setVal('opt-wp-interval', appSettings.wallpanel_interval !== undefined ? appSettings.wallpanel_interval : 20);
+      setVal('opt-wp-transition', appSettings.wallpanel_transition || 'fade');
+      setVal('opt-wp-motion', appSettings.wallpanel_motion || 'off');
+      setVal('opt-wp-locale', appSettings.wallpanel_locale || 'ru-RU');
+      setVal('opt-wp-tz', appSettings.wallpanel_tz || '');
+      setChk('opt-wp-seconds', !!appSettings.wallpanel_seconds);
+      setVal('opt-wp-swap', appSettings.wallpanel_swap !== undefined ? appSettings.wallpanel_swap : 600);
+      setVal('opt-wp-shift', appSettings.wallpanel_shift !== undefined ? appSettings.wallpanel_shift : 60);
+      setVal('opt-wp-refresh', appSettings.wallpanel_refresh !== undefined ? appSettings.wallpanel_refresh : 1800);
+      setVal('opt-wp-token', appSettings.wallpanel_token || '');
+      setChk('opt-wp-allow-no-auth', !!appSettings.wallpanel_allow_no_auth);
+
+      const savedMsg = document.getElementById('wp-saved-msg');
+      if (savedMsg) savedMsg.classList.add('hidden');
+      const statsText = document.getElementById('wp-stats-text');
+      if (statsText) statsText.textContent = '';
+
+      updateWallpanelRatioLabel();
+      onWallpanelModeChange();
+      onWallpanelSourceChange();
+      onWallpanelEnabledToggle();
+      updateWallpanelUrlPreview();
+    }
+
+    function collectWallpanelSettingsIntoAppSettings() {
+      const enabledEl = document.getElementById('opt-wp-enabled');
+      if (!enabledEl) return;
+      appSettings.wallpanel_enabled = !!enabledEl.checked;
+      appSettings.wallpanel_source = document.getElementById('opt-wp-source')?.value || 'all';
+      appSettings.wallpanel_lib = document.getElementById('opt-wp-lib')?.value || 'default';
+      appSettings.wallpanel_albums = Array.from(wallpanelSelectedAlbums);
+      appSettings.wallpanel_cache_only = !!document.getElementById('opt-wp-cache-only')?.checked;
+      appSettings.wallpanel_mode = document.getElementById('opt-wp-mode')?.value || 'split';
+      appSettings.wallpanel_ratio = parseInt(document.getElementById('opt-wp-ratio')?.value || '35', 10) || 35;
+      appSettings.wallpanel_bg = document.getElementById('opt-wp-bg')?.value || 'black';
+      appSettings.wallpanel_order = document.getElementById('opt-wp-order')?.value || 'random';
+      appSettings.wallpanel_interval = parseInt(document.getElementById('opt-wp-interval')?.value || '20', 10) || 20;
+      appSettings.wallpanel_transition = document.getElementById('opt-wp-transition')?.value || 'fade';
+      appSettings.wallpanel_motion = document.getElementById('opt-wp-motion')?.value || 'off';
+      appSettings.wallpanel_locale = (document.getElementById('opt-wp-locale')?.value || 'ru-RU').trim() || 'ru-RU';
+      appSettings.wallpanel_tz = (document.getElementById('opt-wp-tz')?.value || '').trim();
+      appSettings.wallpanel_seconds = !!document.getElementById('opt-wp-seconds')?.checked;
+      appSettings.wallpanel_swap = Math.max(0, parseInt(document.getElementById('opt-wp-swap')?.value || '600', 10) || 0);
+      appSettings.wallpanel_shift = Math.max(0, parseInt(document.getElementById('opt-wp-shift')?.value || '60', 10) || 0);
+      appSettings.wallpanel_refresh = Math.max(60, parseInt(document.getElementById('opt-wp-refresh')?.value || '1800', 10) || 1800);
+      appSettings.wallpanel_token = (document.getElementById('opt-wp-token')?.value || '').trim();
+      appSettings.wallpanel_allow_no_auth = !!document.getElementById('opt-wp-allow-no-auth')?.checked;
+    }
+
+    async function checkWallpanelStats() {
+      const statsEl = document.getElementById('wp-stats-text');
+      const btn = document.getElementById('wp-stats-btn');
+      if (statsEl) statsEl.textContent = t('wp_stats_checking');
+      if (btn) btn.disabled = true;
+      try {
+        const source = document.getElementById('opt-wp-source')?.value || 'all';
+        const lib = document.getElementById('opt-wp-lib')?.value || 'default';
+        const cacheOnly = !!document.getElementById('opt-wp-cache-only')?.checked;
+        const albums = Array.from(wallpanelSelectedAlbums).join(',');
+        const qs = new URLSearchParams({
+          source,
+          lib,
+          albums,
+          cache_only: cacheOnly ? 'true' : 'false'
+        });
+        const res = await fetch(`/api/wallpanel/stats?${qs.toString()}`);
+        if (res.ok) {
+          const data = await res.json();
+          if (statsEl) {
+            statsEl.textContent = t('wp_stats_fmt')
+              .replace('{sel}', data.selected_photos)
+              .replace('{tot}', data.total_photos)
+              .replace('{cached}', data.cached_1200_photos);
+          }
+        }
+      } catch (e) {
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    async function saveWallpanelSettings() {
+      await saveGalleryTitleOnly();
+      // Reflect backend-sanitized values (e.g. auto-generated token)
+      const tokenEl = document.getElementById('opt-wp-token');
+      if (tokenEl && appSettings.wallpanel_token !== undefined) {
+        tokenEl.value = appSettings.wallpanel_token || '';
+      }
+      updateWallpanelUrlPreview();
+      const msg = document.getElementById('wp-saved-msg');
+      if (msg) {
+        msg.classList.remove('hidden');
+        setTimeout(() => msg.classList.add('hidden'), 3000);
+      }
+      if (appSettings.wallpanel_enabled) {
+        checkWallpanelStats();
+      }
     }
 
     let pendingCacheModalAction = null;

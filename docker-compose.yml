@@ -28,6 +28,11 @@ services:
       - SECRET_KEY=my-local-nas-secret-key-2026
       - DEFAULT_EXCLUDE_EXTS=.cr2,.cr3,.nef,.arw,.dng,.orf,.rw2,.pef,.raf,.tif,.tiff,.psd,.xmp
       - DEFAULT_EXCLUDE_MASKS=*_small.*, *_smal.*, *_thumb.*, ._*
+      # Опционально: часовой пояс и преднастройка лёгкого слайдшоу для WallPanel / Amazon Fire 7
+      # (по умолчанию слайдшоу выключено; все параметры также настраиваются в Настройках веб-интерфейса)
+      # - TZ=Europe/Moscow
+      # - WALLPANEL_ENABLED=false
+      # - WALLPANEL_TOKEN=change-me-to-random-token
     x-casaos:
       author: henadzis
       category: Gallery

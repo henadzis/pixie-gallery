@@ -4,6 +4,8 @@ import json
 import time
 import uuid
 import hashlib
+import hmac
+import secrets
 import zipfile
 import tempfile
 import threading
@@ -252,6 +254,51 @@ lite_thumb_semaphore = threading.Semaphore(1)
 MAX_EXIF_CACHE_SIZE = 50000
 _exif_mem_cache: Optional[OrderedDict] = None
 
+_wallpanel_cache_lock = threading.Lock()
+_wallpanel_list_cache: dict[tuple, tuple[float, list[dict], int, int]] = {}
+WALLPANEL_LIST_CACHE_TTL = 120.0
+
+
+def _invalidate_wallpanel_cache():
+    with _wallpanel_cache_lock:
+        _wallpanel_list_cache.clear()
+
+
+def _env_bool(name: str, default: bool = False) -> bool:
+    raw = os.getenv(name)
+    if raw is None or raw.strip() == "":
+        return default
+    return raw.strip().lower() in ("1", "true", "yes", "on")
+
+
+def _env_int(name: str, default: int, min_v: int, max_v: int) -> int:
+    raw = os.getenv(name)
+    if raw is None or raw.strip() == "":
+        return default
+    try:
+        return max(min_v, min(max_v, int(raw.strip())))
+    except ValueError:
+        return default
+
+
+def _env_str(name: str, default: str = "") -> str:
+    raw = os.getenv(name)
+    if raw is None:
+        return default
+    return raw.strip()
+
+
+def _normalize_wallpanel_choice(val: Optional[str], allowed: tuple[str, ...], default: str) -> str:
+    cleaned = (val or "").strip().lower()
+    return cleaned if cleaned in allowed else default
+
+
+def _default_wallpanel_albums_from_env() -> list[str]:
+    raw = _env_str("WALLPANEL_DEFAULT_PATH", "")
+    if not raw:
+        return []
+    return [part.strip().strip("/") for part in raw.split(",") if part.strip().strip("/")]
+
 
 def default_libraries_list() -> list:
     return [
@@ -265,6 +312,8 @@ def default_libraries_list() -> list:
 
 
 def default_settings_dict() -> dict:
+    env_albums = _default_wallpanel_albums_from_env()
+    env_source_default = "albums" if env_albums else "all"
     return {
         "gallery_title": os.getenv("GALLERY_TITLE", "PHOTO ARCHIVE"),
         "show_exif": True,
@@ -286,7 +335,52 @@ def default_settings_dict() -> dict:
         "thumb_quality_1200": 85,
         "lite_mode": False,
         "exports_dir": "",
-        "libraries": default_libraries_list()
+        "libraries": default_libraries_list(),
+        # WallPanel / Fire 7 lightweight slideshow settings (OFF by default)
+        "wallpanel_enabled": _env_bool("WALLPANEL_ENABLED", False),
+        "wallpanel_token": _env_str("WALLPANEL_TOKEN", ""),
+        "wallpanel_allow_no_auth": _env_bool("WALLPANEL_ALLOW_NO_AUTH", False),
+        "wallpanel_source": _normalize_wallpanel_choice(
+            _env_str("WALLPANEL_DEFAULT_SOURCE", env_source_default),
+            ("all", "library", "albums"),
+            env_source_default
+        ),
+        "wallpanel_lib": _env_str("WALLPANEL_DEFAULT_LIB", "default") or "default",
+        "wallpanel_albums": env_albums,
+        "wallpanel_cache_only": _env_bool("WALLPANEL_CACHE_ONLY", False),
+        "wallpanel_mode": _normalize_wallpanel_choice(
+            _env_str("WALLPANEL_DEFAULT_MODE", "split"),
+            ("split", "fullscreen"),
+            "split"
+        ),
+        "wallpanel_ratio": _env_int("WALLPANEL_DEFAULT_RATIO", 35, 28, 50),
+        "wallpanel_bg": _normalize_wallpanel_choice(
+            _env_str("WALLPANEL_DEFAULT_BG", "black"),
+            ("black", "blur"),
+            "black"
+        ),
+        "wallpanel_interval": _env_int("WALLPANEL_DEFAULT_INTERVAL", 20, 5, 3600),
+        "wallpanel_order": _normalize_wallpanel_choice(
+            _env_str("WALLPANEL_DEFAULT_ORDER", "random"),
+            ("random", "sequential"),
+            "random"
+        ),
+        "wallpanel_transition": _normalize_wallpanel_choice(
+            _env_str("WALLPANEL_DEFAULT_TRANSITION", "fade"),
+            ("fade", "dip", "none"),
+            "fade"
+        ),
+        "wallpanel_motion": _normalize_wallpanel_choice(
+            _env_str("WALLPANEL_DEFAULT_MOTION", "off"),
+            ("off", "subtle"),
+            "off"
+        ),
+        "wallpanel_swap": _env_int("WALLPANEL_DEFAULT_SWAP", 600, 0, 86400),
+        "wallpanel_shift": _env_int("WALLPANEL_DEFAULT_SHIFT", 60, 0, 3600),
+        "wallpanel_locale": _env_str("WALLPANEL_DEFAULT_LOCALE", "ru-RU") or "ru-RU",
+        "wallpanel_tz": _env_str("WALLPANEL_DEFAULT_TZ", _env_str("TZ", "")),
+        "wallpanel_seconds": _env_bool("WALLPANEL_DEFAULT_SECONDS", False),
+        "wallpanel_refresh": _env_int("WALLPANEL_REFRESH_INTERVAL", 1800, 60, 86400)
     }
 
 
@@ -2514,6 +2608,26 @@ class SettingsUpdateRequest(BaseModel):
     thumb_quality_1200: Optional[int] = None
     lite_mode: Optional[bool] = None
     exports_dir: Optional[str] = None
+    wallpanel_enabled: Optional[bool] = None
+    wallpanel_token: Optional[str] = None
+    wallpanel_allow_no_auth: Optional[bool] = None
+    wallpanel_source: Optional[str] = None
+    wallpanel_lib: Optional[str] = None
+    wallpanel_albums: Optional[List[str]] = None
+    wallpanel_cache_only: Optional[bool] = None
+    wallpanel_mode: Optional[str] = None
+    wallpanel_ratio: Optional[int] = None
+    wallpanel_bg: Optional[str] = None
+    wallpanel_interval: Optional[int] = None
+    wallpanel_order: Optional[str] = None
+    wallpanel_transition: Optional[str] = None
+    wallpanel_motion: Optional[str] = None
+    wallpanel_swap: Optional[int] = None
+    wallpanel_shift: Optional[int] = None
+    wallpanel_locale: Optional[str] = None
+    wallpanel_tz: Optional[str] = None
+    wallpanel_seconds: Optional[bool] = None
+    wallpanel_refresh: Optional[int] = None
 
 
 class LibraryUpsertRequest(BaseModel):
@@ -2603,7 +2717,10 @@ def logout(response: Response):
 @app.get("/api/me")
 def get_me(user: dict = Depends(get_current_user)):
     db = load_db()
-    return {"user": user, "settings": db.get("settings", default_settings_dict())}
+    settings_out = dict(db.get("settings", default_settings_dict()))
+    if user.get("role") != "admin":
+        settings_out.pop("wallpanel_token", None)
+    return {"user": user, "settings": settings_out}
 
 
 @app.post("/api/settings")
@@ -2632,6 +2749,13 @@ def update_settings(req: SettingsUpdateRequest, user: dict = Depends(get_current
         except (TypeError, ValueError):
             return default_v
 
+    def _clamp_int(req_val, key, default_v, min_v, max_v):
+        raw = prev_s.get(key, default_v) if req_val is None else req_val
+        try:
+            return max(min_v, min(max_v, int(raw)))
+        except (TypeError, ValueError):
+            return default_v
+
     crf_1080 = _clamp_crf(req.video_crf_1080p, "video_crf_1080p", 23)
     crf_720 = _clamp_crf(req.video_crf_720p, "video_crf_720p", 24)
     crf_480 = _clamp_crf(req.video_crf_480p, "video_crf_480p", 25)
@@ -2646,6 +2770,64 @@ def update_settings(req: SettingsUpdateRequest, user: dict = Depends(get_current
     lite_mode = prev_lite if req.lite_mode is None else bool(req.lite_mode)
     prev_exports_dir = (prev_s.get("exports_dir") or "").strip()
     exports_dir = prev_exports_dir if req.exports_dir is None else req.exports_dir.strip()
+
+    wp_enabled = bool(prev_s.get("wallpanel_enabled", False)) if req.wallpanel_enabled is None else bool(req.wallpanel_enabled)
+    wp_allow_no_auth = bool(prev_s.get("wallpanel_allow_no_auth", False)) if req.wallpanel_allow_no_auth is None else bool(req.wallpanel_allow_no_auth)
+    wp_token = (prev_s.get("wallpanel_token") or "").strip() if req.wallpanel_token is None else req.wallpanel_token.strip()
+    if wp_enabled and not wp_token and not wp_allow_no_auth:
+        wp_token = secrets.token_urlsafe(18)
+
+    wp_source = _normalize_wallpanel_choice(
+        prev_s.get("wallpanel_source", "all") if req.wallpanel_source is None else req.wallpanel_source,
+        ("all", "library", "albums"),
+        "all"
+    )
+    wp_lib = ((prev_s.get("wallpanel_lib") or "default") if req.wallpanel_lib is None else req.wallpanel_lib).strip() or "default"
+    raw_wp_albums = prev_s.get("wallpanel_albums", []) if req.wallpanel_albums is None else req.wallpanel_albums
+    wp_albums = []
+    if isinstance(raw_wp_albums, list):
+        seen_wp = set()
+        for a in raw_wp_albums:
+            cleaned_a = str(a or "").strip().strip("/")
+            if cleaned_a and cleaned_a not in seen_wp:
+                seen_wp.add(cleaned_a)
+                wp_albums.append(cleaned_a)
+
+    wp_cache_only = bool(prev_s.get("wallpanel_cache_only", False)) if req.wallpanel_cache_only is None else bool(req.wallpanel_cache_only)
+    wp_mode = _normalize_wallpanel_choice(
+        prev_s.get("wallpanel_mode", "split") if req.wallpanel_mode is None else req.wallpanel_mode,
+        ("split", "fullscreen"),
+        "split"
+    )
+    wp_ratio = _clamp_int(req.wallpanel_ratio, "wallpanel_ratio", 35, 28, 50)
+    wp_bg = _normalize_wallpanel_choice(
+        prev_s.get("wallpanel_bg", "black") if req.wallpanel_bg is None else req.wallpanel_bg,
+        ("black", "blur"),
+        "black"
+    )
+    wp_interval = _clamp_int(req.wallpanel_interval, "wallpanel_interval", 20, 5, 3600)
+    wp_order = _normalize_wallpanel_choice(
+        prev_s.get("wallpanel_order", "random") if req.wallpanel_order is None else req.wallpanel_order,
+        ("random", "sequential"),
+        "random"
+    )
+    wp_transition = _normalize_wallpanel_choice(
+        prev_s.get("wallpanel_transition", "fade") if req.wallpanel_transition is None else req.wallpanel_transition,
+        ("fade", "dip", "none"),
+        "fade"
+    )
+    wp_motion = _normalize_wallpanel_choice(
+        prev_s.get("wallpanel_motion", "off") if req.wallpanel_motion is None else req.wallpanel_motion,
+        ("off", "subtle"),
+        "off"
+    )
+    wp_swap = _clamp_int(req.wallpanel_swap, "wallpanel_swap", 600, 0, 86400)
+    wp_shift = _clamp_int(req.wallpanel_shift, "wallpanel_shift", 60, 0, 3600)
+    wp_locale = ((prev_s.get("wallpanel_locale") or "ru-RU") if req.wallpanel_locale is None else req.wallpanel_locale).strip() or "ru-RU"
+    wp_tz = ((prev_s.get("wallpanel_tz") or "") if req.wallpanel_tz is None else req.wallpanel_tz).strip()
+    wp_seconds = bool(prev_s.get("wallpanel_seconds", False)) if req.wallpanel_seconds is None else bool(req.wallpanel_seconds)
+    wp_refresh = _clamp_int(req.wallpanel_refresh, "wallpanel_refresh", 1800, 60, 86400)
+
     db["settings"] = {
         "gallery_title": req.gallery_title.strip(),
         "show_exif": req.show_exif,
@@ -2667,9 +2849,30 @@ def update_settings(req: SettingsUpdateRequest, user: dict = Depends(get_current
         "thumb_quality_1200": q1200,
         "lite_mode": lite_mode,
         "exports_dir": exports_dir,
-        "libraries": existing_libs
+        "libraries": existing_libs,
+        "wallpanel_enabled": wp_enabled,
+        "wallpanel_token": wp_token,
+        "wallpanel_allow_no_auth": wp_allow_no_auth,
+        "wallpanel_source": wp_source,
+        "wallpanel_lib": wp_lib,
+        "wallpanel_albums": wp_albums,
+        "wallpanel_cache_only": wp_cache_only,
+        "wallpanel_mode": wp_mode,
+        "wallpanel_ratio": wp_ratio,
+        "wallpanel_bg": wp_bg,
+        "wallpanel_interval": wp_interval,
+        "wallpanel_order": wp_order,
+        "wallpanel_transition": wp_transition,
+        "wallpanel_motion": wp_motion,
+        "wallpanel_swap": wp_swap,
+        "wallpanel_shift": wp_shift,
+        "wallpanel_locale": wp_locale,
+        "wallpanel_tz": wp_tz,
+        "wallpanel_seconds": wp_seconds,
+        "wallpanel_refresh": wp_refresh
     }
     save_db(db)
+    _invalidate_wallpanel_cache()
     return {"status": "ok", "settings": db["settings"]}
 
 
@@ -2770,6 +2973,7 @@ def save_library(req: LibraryUpsertRequest, user: dict = Depends(get_current_use
 
     db.setdefault("settings", {})["libraries"] = libs
     save_db(db)
+    _invalidate_wallpanel_cache()
     return {"status": "ok", "saved_id": saved_id, "libraries": _format_libraries_response(db, user)}
 
 
@@ -2786,6 +2990,7 @@ def delete_library(lib_id: str, background_tasks: BackgroundTasks, user: dict = 
         raise HTTPException(status_code=404, detail="Library not found")
     db.setdefault("settings", {})["libraries"] = new_libs
     save_db(db)
+    _invalidate_wallpanel_cache()
     background_tasks.add_task(cleanup_cache_task, True)
     return {"status": "ok", "libraries": _format_libraries_response(db, user)}
 
@@ -2981,6 +3186,7 @@ def clear_cache(req: Optional[CacheClearRequest] = None, user: dict = Depends(ge
                 if removed_vmeta:
                     save_video_meta_cache()
 
+    _invalidate_wallpanel_cache()
     gc.collect()
     return {
         "status": "ok",
@@ -3384,7 +3590,8 @@ def run_all_thumbnails_task(target_lib: str = "all"):
         pregen_status["running"] = False
         pregen_status["cancel_requested"] = False
         pregen_status["current_file"] = "DONE"
-    
+
+    _invalidate_wallpanel_cache()
     gc.collect()
 
 
@@ -4188,7 +4395,9 @@ def get_admin_catalog(user: dict = Depends(get_current_user)):
                     "label": lbl,
                     "name": alb["name"],
                     "lib_id": lid,
-                    "rel_path": lbl
+                    "rel_path": lbl,
+                    "photo_count": alb.get("photo_count", 0),
+                    "video_count": alb.get("video_count", 0)
                 })
     return {"all_albums_catalog": admin_catalog}
 
@@ -5731,3 +5940,519 @@ def get_video_pregenerate_status(user: dict = Depends(get_current_user)):
     res["active_transcodes"] = _get_active_transcodes_snapshot()
     res.update(get_cache_size_breakdown())
     return res
+
+
+# ==============================================================================
+# WALLPANEL / AMAZON FIRE 7 LIGHTWEIGHT SLIDESHOW
+# ==============================================================================
+
+def _parse_bool_query(raw: Optional[str], default: bool) -> bool:
+    if raw is None or raw.strip() == "":
+        return default
+    low = raw.strip().lower()
+    if low in ("1", "true", "yes", "on"):
+        return True
+    if low in ("0", "false", "no", "off"):
+        return False
+    return default
+
+
+def _parse_int_query(raw: Optional[str], default: int, min_v: int, max_v: int) -> int:
+    if raw is None or raw.strip() == "":
+        return default
+    try:
+        return max(min_v, min(max_v, int(raw.strip())))
+    except ValueError:
+        return default
+
+
+def _check_wallpanel_access(
+    db: dict,
+    token: Optional[str] = None,
+    pixie_token: Optional[str] = None
+) -> None:
+    """Verify WallPanel slideshow is enabled and caller is authorized via token, valid JWT cookie, or LAN flag."""
+    s = db.get("settings", {})
+    if not bool(s.get("wallpanel_enabled", False)):
+        raise HTTPException(status_code=404, detail="WallPanel slideshow is disabled")
+
+    # 1. Valid logged-in Pixie session cookie (convenient for admin preview)
+    if pixie_token:
+        try:
+            payload = jwt.decode(pixie_token, SECRET_KEY, algorithms=["HS256"])
+            username = payload.get("sub")
+            if username and username in db.get("users", {}):
+                return
+        except Exception:
+            pass
+
+    # 2. Static WallPanel token (constant-time compare)
+    saved_token = (s.get("wallpanel_token") or "").strip()
+    req_token = (token or "").strip()
+    if saved_token and req_token and hmac.compare_digest(req_token, saved_token):
+        return
+
+    # 3. Explicitly allowed unauthenticated LAN kiosk mode
+    if bool(s.get("wallpanel_allow_no_auth", False)):
+        return
+
+    raise HTTPException(status_code=401, detail="WallPanel authentication required")
+
+
+def _parse_wallpanel_album_key(raw_key: str, default_lib: str) -> tuple[str, str]:
+    cleaned = (raw_key or "").strip().strip("/")
+    if "::" in cleaned:
+        lid, rel = cleaned.split("::", 1)
+        return (lid.strip() or default_lib), (rel.strip().strip("/") or ROOT_ALBUM_KEY)
+    return default_lib, (cleaned or ROOT_ALBUM_KEY)
+
+
+def _resolve_wallpanel_config(request: Request, db: dict) -> dict:
+    """Resolve effective WallPanel settings (URL query overrides saved config_db.json settings)."""
+    s = db.get("settings", {})
+    qp = request.query_params
+
+    mode = _normalize_wallpanel_choice(qp.get("mode") or s.get("wallpanel_mode", "split"), ("split", "fullscreen"), "split")
+    ratio = _parse_int_query(qp.get("ratio"), int(s.get("wallpanel_ratio", 35)), 28, 50)
+    bg = _normalize_wallpanel_choice(qp.get("bg") or s.get("wallpanel_bg", "black"), ("black", "blur"), "black")
+    interval = _parse_int_query(qp.get("interval"), int(s.get("wallpanel_interval", 20)), 5, 3600)
+    order = _normalize_wallpanel_choice(qp.get("order") or s.get("wallpanel_order", "random"), ("random", "sequential"), "random")
+    transition = _normalize_wallpanel_choice(qp.get("transition") or s.get("wallpanel_transition", "fade"), ("fade", "dip", "none"), "fade")
+    motion = _normalize_wallpanel_choice(qp.get("motion") or s.get("wallpanel_motion", "off"), ("off", "subtle"), "off")
+    swap = _parse_int_query(qp.get("swap"), int(s.get("wallpanel_swap", 600)), 0, 86400)
+    shift = _parse_int_query(qp.get("shift"), int(s.get("wallpanel_shift", 60)), 0, 3600)
+    locale = (qp.get("locale") or qp.get("lang") or s.get("wallpanel_locale") or "ru-RU").strip() or "ru-RU"
+    tz = (qp.get("tz") if qp.get("tz") is not None else (s.get("wallpanel_tz") or "")).strip()
+    seconds = _parse_bool_query(qp.get("seconds"), bool(s.get("wallpanel_seconds", False)))
+    refresh = _parse_int_query(qp.get("refresh"), int(s.get("wallpanel_refresh", 1800)), 60, 86400)
+    cache_only = _parse_bool_query(qp.get("cache_only"), bool(s.get("wallpanel_cache_only", False)))
+    recursive = _parse_bool_query(qp.get("recursive"), True)
+
+    saved_source = _normalize_wallpanel_choice(s.get("wallpanel_source", "all"), ("all", "library", "albums"), "all")
+    saved_lib = (s.get("wallpanel_lib") or "default").strip() or "default"
+    saved_albums = s.get("wallpanel_albums") if isinstance(s.get("wallpanel_albums"), list) else []
+
+    qp_path = qp.get("path")
+    if qp_path is None:
+        qp_path = qp.get("album")
+    if qp_path is None:
+        qp_path = qp.get("albums")
+    qp_source = qp.get("source")
+    qp_lib = (qp.get("lib") or "").strip()
+
+    if qp_path is not None and qp_path.strip() != "":
+        clean_p = qp_path.strip()
+        if clean_p.lower() in ("*", "all"):
+            source = "library" if qp_lib else "all"
+            lib_id = qp_lib or saved_lib
+            albums = []
+        else:
+            source = "albums"
+            lib_id = qp_lib or saved_lib
+            albums = [part.strip().strip("/") for part in clean_p.split(",") if part.strip().strip("/")]
+    elif qp_source is not None and qp_source.strip() != "":
+        source = _normalize_wallpanel_choice(qp_source, ("all", "library", "albums"), saved_source)
+        lib_id = qp_lib or saved_lib
+        albums = list(saved_albums) if source == "albums" else []
+    elif qp_lib:
+        source = "library"
+        lib_id = qp_lib
+        albums = []
+    else:
+        source = saved_source
+        lib_id = saved_lib
+        albums = list(saved_albums)
+
+    sig_payload = json.dumps({
+        "mode": mode,
+        "ratio": ratio,
+        "bg": bg,
+        "interval": interval,
+        "order": order,
+        "transition": transition,
+        "motion": motion,
+        "swap": swap,
+        "shift": shift,
+        "locale": locale,
+        "tz": tz,
+        "seconds": seconds,
+        "refresh": refresh,
+        "cache_only": cache_only,
+        "recursive": recursive,
+        "source": source,
+        "lib": lib_id,
+        "albums": albums,
+    }, sort_keys=True, ensure_ascii=False)
+    config_sig = hashlib.md5(sig_payload.encode("utf-8")).hexdigest()[:12]
+
+    return {
+        "mode": mode,
+        "ratio": ratio,
+        "bg": bg,
+        "interval": interval,
+        "order": order,
+        "transition": transition,
+        "motion": motion,
+        "swap": swap,
+        "shift": shift,
+        "locale": locale,
+        "tz": tz,
+        "seconds": seconds,
+        "refresh": refresh,
+        "cache_only": cache_only,
+        "recursive": recursive,
+        "source": source,
+        "lib": lib_id,
+        "albums": albums,
+        "config_sig": config_sig,
+        "token": (qp.get("token") or "").strip(),
+        "url_has_source_override": bool(
+            (qp_path is not None and qp_path.strip() != "")
+            or (qp_source is not None and qp_source.strip() != "")
+            or bool(qp_lib)
+        ),
+        "url_has_cache_override": qp.get("cache_only") is not None and qp.get("cache_only").strip() != "",
+    }
+
+
+def _thumb_1200_cache_file(orig_path: Path, stat_mtime: float) -> Path:
+    cache_key = _compute_thumb_cache_key(orig_path, stat_mtime, 1200)
+    hash_name = f"{hashlib.md5(cache_key).hexdigest()}_1200.webp"
+    return CACHE_DIR / hash_name[:2] / hash_name
+
+
+def _collect_wallpanel_photos(
+    db: dict,
+    source: str,
+    lib_id: str,
+    albums: list[str],
+    recursive: bool = True,
+    cache_only: bool = False,
+    use_cache: bool = True
+) -> tuple[list[dict], frozenset[tuple[str, str]], int, int]:
+    """
+    Collect photo-only entries (strictly excluding videos and video companion posters)
+    from the selected WallPanel scope and check existing 1200px WebP cache files.
+    Returns (items, allowed_pairs, total_photos, cached_1200_photos).
+    """
+    cache_key_tuple = (
+        source,
+        lib_id,
+        tuple(albums),
+        bool(recursive),
+        bool(cache_only),
+    )
+    now = time.time()
+    if use_cache:
+        with _wallpanel_cache_lock:
+            cached_entry = _wallpanel_list_cache.get(cache_key_tuple)
+            if cached_entry and (now - cached_entry[0]) < WALLPANEL_LIST_CACHE_TTL:
+                _, c_items, c_total, c_cached = cached_entry
+                return c_items, frozenset((it["l"], it["p"]) for it in c_items), c_total, c_cached
+
+    ex_exts, ex_masks, hidden_folders = get_filter_rules(db)
+    libs = get_libraries_list(db)
+    libs_by_id = {l.get("id", "default"): l for l in libs}
+
+    collected: dict[tuple[str, str], tuple[dict, bool]] = {}
+
+    def _scan_dir_photos(target_dir: Path, lid: str, lib_root: Path, lib_media_mode: str, walk_recursive: bool):
+        if lib_media_mode == "video":
+            return
+        try:
+            if not target_dir.exists() or not target_dir.is_dir():
+                return
+        except OSError:
+            return
+
+        if walk_recursive:
+            walker = _safe_walk_library(target_dir, ex_masks)
+        else:
+            walker = [(str(target_dir), [], [])]
+
+        for root, dirs, _ in walker:
+            current_dir = Path(root)
+            if walk_recursive:
+                dirs[:] = [d for d in dirs if d.lower() not in DISC_INTERNAL_DIRS]
+            if current_dir != lib_root:
+                if current_dir.name.lower() in DISC_INTERNAL_DIRS:
+                    if walk_recursive:
+                        dirs[:] = []
+                    continue
+                try:
+                    rel_dir = current_dir.relative_to(lib_root).as_posix()
+                except ValueError:
+                    continue
+                if is_folder_hidden(rel_dir, hidden_folders, lid):
+                    if walk_recursive:
+                        dirs[:] = []
+                    continue
+            else:
+                if is_folder_hidden(ROOT_ALBUM_KEY, hidden_folders, lid):
+                    continue
+
+            # Passing lib_media_mode ("all" or "photo") filters out companion posters of videos
+            valid_items = _collect_album_valid_items(current_dir, ex_exts, ex_masks, lib_media_mode)
+            for fp in valid_items:
+                if fp.suffix.lower() not in SUPPORTED_IMAGE_EXTS:
+                    continue
+                try:
+                    rel_posix = fp.relative_to(lib_root).as_posix()
+                    st = fp.stat()
+                except (ValueError, OSError):
+                    continue
+                pair = (lid, rel_posix)
+                if pair in collected:
+                    continue
+                is_cached = _thumb_1200_cache_file(fp, st.st_mtime).exists()
+                collected[pair] = ({"l": lid, "p": rel_posix, "v": str(int(st.st_mtime))}, is_cached)
+
+    if source == "all":
+        for lib in libs:
+            lid = lib.get("id", "default")
+            lmode = get_library_media_mode(lid, db)
+            if lmode == "video":
+                continue
+            try:
+                _, lroot, _ = get_library_root(lid, db)
+            except Exception:
+                continue
+            _scan_dir_photos(lroot, lid, lroot, lmode, True)
+    elif source == "library":
+        if lib_id in libs_by_id:
+            lmode = get_library_media_mode(lib_id, db)
+            if lmode != "video":
+                try:
+                    _, lroot, _ = get_library_root(lib_id, db)
+                    _scan_dir_photos(lroot, lib_id, lroot, lmode, True)
+                except Exception:
+                    pass
+    elif source == "albums":
+        for raw_entry in albums:
+            e_lib, e_rel = _parse_wallpanel_album_key(raw_entry, lib_id)
+            if e_lib not in libs_by_id:
+                continue
+            lmode = get_library_media_mode(e_lib, db)
+            if lmode == "video":
+                continue
+            try:
+                _, lroot, _ = get_library_root(e_lib, db)
+            except Exception:
+                continue
+            if e_rel == ROOT_ALBUM_KEY:
+                _scan_dir_photos(lroot, e_lib, lroot, lmode, False)
+            else:
+                try:
+                    target_dir = safe_resolve(e_rel, e_lib, db)
+                except HTTPException:
+                    continue
+                if target_dir.is_dir():
+                    _scan_dir_photos(target_dir, e_lib, lroot, lmode, recursive)
+
+    total_photos = len(collected)
+    cached_1200_photos = sum(1 for _, is_c in collected.values() if is_c)
+
+    items = [
+        item for item, is_c in collected.values()
+        if (not cache_only) or is_c
+    ]
+    items.sort(key=lambda x: (x["l"].lower(), x["p"].lower()))
+
+    if use_cache:
+        with _wallpanel_cache_lock:
+            if len(_wallpanel_list_cache) >= 24:
+                _wallpanel_list_cache.clear()
+            _wallpanel_list_cache[cache_key_tuple] = (now, items, total_photos, cached_1200_photos)
+
+    allowed_pairs = frozenset((it["l"], it["p"]) for it in items)
+    return items, allowed_pairs, total_photos, cached_1200_photos
+
+
+def _wallpanel_error_html(status_code: int, title: str, subtitle: str) -> HTMLResponse:
+    safe_title = title.replace("<", "&lt;").replace(">", "&gt;")
+    safe_sub = subtitle.replace("<", "&lt;").replace(">", "&gt;")
+    html = (
+        "<!DOCTYPE html><html lang=\"ru\"><head><meta charset=\"UTF-8\">"
+        "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no\">"
+        "<title>Pixie WallPanel</title>"
+        "<style>html,body{margin:0;padding:0;width:100%;height:100%;background:#000;color:#bbb;"
+        "font-family:Roboto,Arial,sans-serif;overflow:hidden;pointer-events:none;}"
+        ".wrap{position:absolute;top:50%;left:50%;-webkit-transform:translate(-50%,-50%);transform:translate(-50%,-50%);"
+        "text-align:center;max-width:80%;}.t{font-size:22px;color:#eee;margin-bottom:10px;}"
+        ".s{font-size:14px;color:#888;line-height:1.5;}</style></head>"
+        f"<body><div class=\"wrap\"><div class=\"t\">{safe_title}</div><div class=\"s\">{safe_sub}</div></div></body></html>"
+    )
+    return HTMLResponse(content=html, status_code=status_code)
+
+
+@app.get("/wallpanel", response_class=HTMLResponse)
+@app.get("/slideshow", response_class=HTMLResponse)
+async def wallpanel_page(
+    request: Request,
+    token: Optional[str] = None,
+    pixie_token: Optional[str] = Cookie(default=None)
+):
+    db = load_db()
+    try:
+        _check_wallpanel_access(db, token=token, pixie_token=pixie_token)
+    except HTTPException as exc:
+        if exc.status_code == 404:
+            return _wallpanel_error_html(
+                404,
+                "Слайдшоу отключено",
+                "Включите режим WallPanel в Настройках Pixie Gallery → «Слайдшоу (WallPanel)»."
+            )
+        return _wallpanel_error_html(
+            401,
+            "Доступ ограничен",
+            "Укажите действительный параметр ?token=... из Настроек Pixie Gallery → «Слайдшоу (WallPanel)»."
+        )
+
+    cfg = _resolve_wallpanel_config(request, db)
+    return templates.TemplateResponse(
+        "wallpanel.html",
+        {
+            "request": request,
+            "wp_config": cfg,
+            "wp_config_json": json.dumps(cfg, ensure_ascii=False)
+        }
+    )
+
+
+@app.get("/api/wallpanel/photos")
+def get_wallpanel_photos(
+    request: Request,
+    token: Optional[str] = None,
+    pixie_token: Optional[str] = Cookie(default=None)
+):
+    db = load_db()
+    _check_wallpanel_access(db, token=token, pixie_token=pixie_token)
+    cfg = _resolve_wallpanel_config(request, db)
+    items, _, total_photos, cached_1200_photos = _collect_wallpanel_photos(
+        db,
+        source=cfg["source"],
+        lib_id=cfg["lib"],
+        albums=cfg["albums"],
+        recursive=cfg["recursive"],
+        cache_only=cfg["cache_only"],
+        use_cache=True
+    )
+    return {
+        "count": len(items),
+        "total_count": total_photos,
+        "cached_count": cached_1200_photos,
+        "cache_only": cfg["cache_only"],
+        "config_sig": cfg["config_sig"],
+        "items": items
+    }
+
+
+@app.get("/api/wallpanel/image/{img_path:path}")
+def get_wallpanel_image(
+    img_path: str,
+    request: Request,
+    lib: Optional[str] = "default",
+    token: Optional[str] = None,
+    pixie_token: Optional[str] = Cookie(default=None)
+):
+    db = load_db()
+    _check_wallpanel_access(db, token=token, pixie_token=pixie_token)
+    cfg = _resolve_wallpanel_config(request, db)
+    rel_clean = unquote(img_path).strip("/")
+    req_lib = (lib or "default").strip() or "default"
+
+    # Re-resolve scope without letting `lib` query param on the image request accidentally widen scope
+    s = db.get("settings", {})
+    qp = request.query_params
+    qp_scope_source = qp.get("scope_source")
+    qp_scope_lib = qp.get("scope_lib")
+    qp_scope_albums = qp.get("scope_albums")
+    if qp_scope_source:
+        eff_source = _normalize_wallpanel_choice(qp_scope_source, ("all", "library", "albums"), "all")
+        eff_lib = (qp_scope_lib or "default").strip() or "default"
+        eff_albums = [a.strip().strip("/") for a in (qp_scope_albums or "").split(",") if a.strip().strip("/")]
+    else:
+        eff_source = _normalize_wallpanel_choice(s.get("wallpanel_source", "all"), ("all", "library", "albums"), "all")
+        eff_lib = (s.get("wallpanel_lib") or "default").strip() or "default"
+        eff_albums = s.get("wallpanel_albums") if isinstance(s.get("wallpanel_albums"), list) else []
+
+    _, allowed_pairs, _, _ = _collect_wallpanel_photos(
+        db,
+        source=eff_source,
+        lib_id=eff_lib,
+        albums=eff_albums,
+        recursive=cfg["recursive"],
+        cache_only=cfg["cache_only"],
+        use_cache=True
+    )
+    if (req_lib, rel_clean) not in allowed_pairs:
+        raise HTTPException(status_code=403, detail="Image outside WallPanel scope")
+
+    orig_path = safe_resolve(rel_clean, req_lib, db)
+    if not is_valid_image(orig_path):
+        raise HTTPException(status_code=404, detail="Image not found")
+
+    if cfg["cache_only"]:
+        try:
+            st = orig_path.stat()
+            cache_file = _thumb_1200_cache_file(orig_path, st.st_mtime)
+        except OSError:
+            raise HTTPException(status_code=404, detail="Image not found")
+        if not cache_file.exists():
+            raise HTTPException(status_code=404, detail="Cached preview not available")
+    else:
+        try:
+            cache_file = generate_cached_thumb(orig_path, 1200)
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=f"Image error: {e}")
+
+    safe_stem = quote(f"{orig_path.stem}_1200px.webp")
+    return FileResponse(
+        cache_file,
+        media_type="image/webp",
+        headers={
+            "Cache-Control": "public, max-age=31536000",
+            "Content-Disposition": f"inline; filename*=UTF-8''{safe_stem}"
+        }
+    )
+
+
+@app.get("/api/wallpanel/stats")
+def get_wallpanel_stats(
+    source: Optional[str] = None,
+    lib: Optional[str] = None,
+    albums: Optional[str] = None,
+    cache_only: Optional[bool] = None,
+    user: dict = Depends(get_current_user)
+):
+    if user["role"] != "admin":
+        raise HTTPException(status_code=403, detail="Admin only")
+    db = load_db()
+    s = db.get("settings", {})
+    eff_source = _normalize_wallpanel_choice(
+        source if source is not None else s.get("wallpanel_source", "all"),
+        ("all", "library", "albums"),
+        "all"
+    )
+    eff_lib = (lib if lib is not None else (s.get("wallpanel_lib") or "default")).strip() or "default"
+    if albums is not None:
+        eff_albums = [a.strip().strip("/") for a in albums.split(",") if a.strip().strip("/")]
+    else:
+        eff_albums = s.get("wallpanel_albums") if isinstance(s.get("wallpanel_albums"), list) else []
+    eff_cache_only = bool(s.get("wallpanel_cache_only", False)) if cache_only is None else bool(cache_only)
+
+    items, _, total_photos, cached_1200_photos = _collect_wallpanel_photos(
+        db,
+        source=eff_source,
+        lib_id=eff_lib,
+        albums=eff_albums,
+        recursive=True,
+        cache_only=eff_cache_only,
+        use_cache=False
+    )
+    return {
+        "total_photos": total_photos,
+        "cached_1200_photos": cached_1200_photos,
+        "selected_photos": len(items),
+        "cache_only": eff_cache_only
+    }
