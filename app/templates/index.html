@@ -1358,6 +1358,14 @@
                   </div>
 
                   <label class="flex items-start gap-2.5 pt-1 cursor-pointer">
+                    <input id="opt-wp-landscape-only" type="checkbox" class="mt-0.5 w-4 h-4 accent-stone-900 dark:accent-stone-200">
+                    <span class="text-xs text-stone-700 dark:text-stone-300 leading-snug">
+                      <span class="font-medium" data-i18n="wp_landscape_only_label">Только горизонтальные фото (альбомная ориентация)</span>
+                      <span class="block text-[11px] text-stone-500 dark:text-stone-400" data-i18n="wp_landscape_only_desc">Пропускает вертикальные и квадратные кадры — идеально для горизонтального экрана Fire 7 и режима без чёрных полос.</span>
+                    </span>
+                  </label>
+
+                  <label class="flex items-start gap-2.5 pt-1 cursor-pointer">
                     <input id="opt-wp-cache-only" type="checkbox" class="mt-0.5 w-4 h-4 accent-stone-900 dark:accent-stone-200">
                     <span class="text-xs text-stone-700 dark:text-stone-300 leading-snug">
                       <span class="font-medium" data-i18n="wp_cache_only_label">Только готовые фото из кэша 1200px (0% нагрузки на CPU NAS)</span>
@@ -1393,6 +1401,14 @@
                     </div>
 
                     <div class="space-y-1">
+                      <label for="opt-wp-fit" class="text-[11px] uppercase tracking-wider text-stone-500" data-i18n="wp_fit_label">Масштабирование фото</label>
+                      <select id="opt-wp-fit" onchange="onWallpanelFitChange()" class="w-full border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#121212] px-3 py-2 text-xs">
+                        <option value="cover" data-i18n="wp_fit_cover">Заполнить экран без чёрных полос</option>
+                        <option value="contain" data-i18n="wp_fit_contain">Вписать целиком без обрезки</option>
+                      </select>
+                    </div>
+
+                    <div id="wp-bg-wrap" class="space-y-1 transition-opacity">
                       <label for="opt-wp-bg" class="text-[11px] uppercase tracking-wider text-stone-500" data-i18n="wp_bg_label">Фон вокруг фото</label>
                       <select id="opt-wp-bg" class="w-full border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#121212] px-3 py-2 text-xs">
                         <option value="black" data-i18n="wp_bg_black">Чисто чёрный (минимум нагрузки)</option>
@@ -1774,6 +1790,11 @@
         wp_clear_all: 'Снять все',
         wp_cache_only_label: 'Только готовые фото из кэша 1200px (0% нагрузки на CPU NAS)',
         wp_cache_only_desc: 'Если включено — показываются только фото с уже созданным кэшем 1200px. Если выключено — готовые берутся из кэша, а отсутствующие один раз догенерируются в общий кэш Pixie.',
+        wp_landscape_only_label: 'Только горизонтальные фото (альбомная ориентация)',
+        wp_landscape_only_desc: 'Пропускает вертикальные и квадратные кадры — идеально для горизонтального экрана Fire 7 и режима без чёрных полос.',
+        wp_fit_label: 'Масштабирование фото',
+        wp_fit_cover: 'Заполнить экран без чёрных полос',
+        wp_fit_contain: 'Вписать целиком без обрезки',
         wp_btn_check_stats: 'Проверить кэш и число фото',
         wp_display_section: 'Отображение, переходы и длительность (Fire 7)',
         wp_mode_label: 'Режим экрана',
@@ -2162,6 +2183,11 @@
         wp_clear_all: 'Clear all',
         wp_cache_only_label: 'Only pre-cached 1200px photos (0% NAS CPU)',
         wp_cache_only_desc: 'When enabled, only photos with an existing 1200px WebP cache file are shown. When disabled, cached files are reused and missing ones are generated once into Pixie cache.',
+        wp_landscape_only_label: 'Landscape photos only (horizontal orientation)',
+        wp_landscape_only_desc: 'Skips portrait and square photos — ideal for landscape Fire 7 screens and fill-without-bars mode.',
+        wp_fit_label: 'Photo scaling',
+        wp_fit_cover: 'Fill screen without black bars (cover)',
+        wp_fit_contain: 'Fit whole photo without cropping (contain)',
         wp_btn_check_stats: 'Check cache & photo count',
         wp_display_section: 'Display, Transitions & Duration (Fire 7)',
         wp_mode_label: 'Screen Mode',
@@ -5671,6 +5697,15 @@
       }
     }
 
+    function onWallpanelFitChange() {
+      const fitEl = document.getElementById('opt-wp-fit');
+      const bgWrap = document.getElementById('wp-bg-wrap');
+      if (bgWrap && fitEl) {
+        const isCover = fitEl.value === 'cover';
+        bgWrap.classList.toggle('opacity-50', isCover);
+      }
+    }
+
     function onWallpanelSourceChange() {
       const sourceEl = document.getElementById('opt-wp-source');
       const libWrap = document.getElementById('wp-lib-select-wrap');
@@ -5824,8 +5859,10 @@
       }
       wallpanelSelectedAlbums = new Set(Array.isArray(appSettings.wallpanel_albums) ? appSettings.wallpanel_albums : []);
       setChk('opt-wp-cache-only', !!appSettings.wallpanel_cache_only);
+      setChk('opt-wp-landscape-only', !!appSettings.wallpanel_landscape_only);
       setVal('opt-wp-mode', appSettings.wallpanel_mode || 'split');
       setVal('opt-wp-ratio', appSettings.wallpanel_ratio !== undefined ? appSettings.wallpanel_ratio : 35);
+      setVal('opt-wp-fit', appSettings.wallpanel_fit || 'cover');
       setVal('opt-wp-bg', appSettings.wallpanel_bg || 'black');
       setVal('opt-wp-order', appSettings.wallpanel_order || 'random');
       setVal('opt-wp-interval', appSettings.wallpanel_interval !== undefined ? appSettings.wallpanel_interval : 20);
@@ -5847,6 +5884,7 @@
 
       updateWallpanelRatioLabel();
       onWallpanelModeChange();
+      onWallpanelFitChange();
       onWallpanelSourceChange();
       onWallpanelEnabledToggle();
       updateWallpanelUrlPreview();
@@ -5860,8 +5898,10 @@
       appSettings.wallpanel_lib = document.getElementById('opt-wp-lib')?.value || 'default';
       appSettings.wallpanel_albums = Array.from(wallpanelSelectedAlbums);
       appSettings.wallpanel_cache_only = !!document.getElementById('opt-wp-cache-only')?.checked;
+      appSettings.wallpanel_landscape_only = !!document.getElementById('opt-wp-landscape-only')?.checked;
       appSettings.wallpanel_mode = document.getElementById('opt-wp-mode')?.value || 'split';
       appSettings.wallpanel_ratio = parseInt(document.getElementById('opt-wp-ratio')?.value || '35', 10) || 35;
+      appSettings.wallpanel_fit = document.getElementById('opt-wp-fit')?.value || 'cover';
       appSettings.wallpanel_bg = document.getElementById('opt-wp-bg')?.value || 'black';
       appSettings.wallpanel_order = document.getElementById('opt-wp-order')?.value || 'random';
       appSettings.wallpanel_interval = parseInt(document.getElementById('opt-wp-interval')?.value || '20', 10) || 20;
@@ -5886,12 +5926,14 @@
         const source = document.getElementById('opt-wp-source')?.value || 'all';
         const lib = document.getElementById('opt-wp-lib')?.value || 'default';
         const cacheOnly = !!document.getElementById('opt-wp-cache-only')?.checked;
+        const landscapeOnly = !!document.getElementById('opt-wp-landscape-only')?.checked;
         const albums = Array.from(wallpanelSelectedAlbums).join(',');
         const qs = new URLSearchParams({
           source,
           lib,
           albums,
-          cache_only: cacheOnly ? 'true' : 'false'
+          cache_only: cacheOnly ? 'true' : 'false',
+          landscape_only: landscapeOnly ? 'true' : 'false'
         });
         const res = await fetch(`/api/wallpanel/stats?${qs.toString()}`);
         if (res.ok) {

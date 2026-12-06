@@ -68,7 +68,7 @@
       z-index: 1;
       pointer-events: none;
     }
-    body.bg-blur .blur-canvas {
+    body.bg-blur.fit-contain .blur-canvas {
       display: block;
     }
     .blur-canvas.visible {
@@ -85,7 +85,7 @@
       z-index: 1;
       pointer-events: none;
     }
-    body.bg-blur #blur-dim {
+    body.bg-blur.fit-contain #blur-dim {
       display: block;
     }
 
@@ -97,12 +97,22 @@
       height: 100%;
       -o-object-fit: contain;
       object-fit: contain;
+      -o-object-position: center center;
+      object-position: center center;
       display: block;
       opacity: 0;
       z-index: 2;
       pointer-events: none;
       -webkit-transform: translate3d(0, 0, 0) scale(1);
       transform: translate3d(0, 0, 0) scale(1);
+    }
+    body.fit-cover .slide-img {
+      -o-object-fit: cover;
+      object-fit: cover;
+    }
+    body.fit-contain .slide-img {
+      -o-object-fit: contain;
+      object-fit: contain;
     }
     .slide-img.active {
       opacity: 1;
@@ -356,7 +366,9 @@
       var mode = CFG.mode === 'fullscreen' ? 'fullscreen' : 'split';
       var ratio = parseInt(CFG.ratio, 10);
       if (isNaN(ratio) || ratio < 28 || ratio > 50) ratio = 35;
+      var fitMode = CFG.fit === 'contain' ? 'contain' : 'cover';
       var bgMode = CFG.bg === 'blur' ? 'blur' : 'black';
+      var useBlurBg = (bgMode === 'blur' && fitMode === 'contain');
       var intervalMs = Math.max(5, parseInt(CFG.interval, 10) || 20) * 1000;
       var orderMode = CFG.order === 'sequential' ? 'sequential' : 'random';
       var transitionMode = (CFG.transition === 'none' || CFG.transition === 'dip') ? CFG.transition : 'fade';
@@ -372,7 +384,7 @@
       var initialConfigSig = CFG.config_sig || '';
 
       // Apply body classes
-      body.className = 'mode-' + mode + ' bg-' + bgMode + ' tr-' + transitionMode + ' motion-' + motionMode + (mode === 'fullscreen' ? ' pos-bl' : '');
+      body.className = 'mode-' + mode + ' fit-' + fitMode + ' bg-' + bgMode + ' tr-' + transitionMode + ' motion-' + motionMode + (mode === 'fullscreen' ? ' pos-bl' : '');
 
       // Layout state
       var splitClockOnRight = false;
@@ -602,7 +614,7 @@
 
       // ================= LIGHTWEIGHT MICRO-CANVAS BLUR =================
       function drawMicroBlur(canvas, img) {
-        if (bgMode !== 'blur' || !canvas || !img) return;
+        if (!useBlurBg || !canvas || !img) return;
         var iw = img.naturalWidth || img.width;
         var ih = img.naturalHeight || img.height;
         if (!iw || !ih) return;
@@ -651,6 +663,9 @@
         if (CFG.url_has_cache_override) {
           qs.push('cache_only=' + (CFG.cache_only ? '1' : '0'));
         }
+        if (CFG.url_has_landscape_override) {
+          qs.push('landscape=' + (CFG.landscape_only ? '1' : '0'));
+        }
         if (!CFG.recursive) {
           qs.push('recursive=0');
         }
@@ -672,6 +687,9 @@
         }
         if (CFG.url_has_cache_override) {
           qs.push('cache_only=' + (CFG.cache_only ? '1' : '0'));
+        }
+        if (CFG.url_has_landscape_override) {
+          qs.push('landscape=' + (CFG.landscape_only ? '1' : '0'));
         }
         if (!CFG.recursive) {
           qs.push('recursive=0');
@@ -723,7 +741,7 @@
         img.style.transition = '';
         img.className = 'slide-img';
         img.src = BLANK_GIF;
-        if (bgMode === 'blur') {
+        if (useBlurBg) {
           blurCanvases[idx].className = 'blur-canvas';
         }
       }
@@ -747,7 +765,7 @@
         var nextImg = slots[nextIdx];
         var nextCanvas = blurCanvases[nextIdx];
 
-        if (bgMode === 'blur') {
+        if (useBlurBg) {
           drawMicroBlur(nextCanvas, nextImg);
         }
 
@@ -768,25 +786,25 @@
 
         if (transitionMode === 'dip' && prevIdx >= 0 && prevIdx !== nextIdx) {
           slots[prevIdx].className = 'slide-img';
-          if (bgMode === 'blur') blurCanvases[prevIdx].className = 'blur-canvas';
+          if (useBlurBg) blurCanvases[prevIdx].className = 'blur-canvas';
           setTimeout(function () {
             clearSlot(prevIdx);
             nextImg.className = 'slide-img active' + (motionMode === 'subtle' ? ' motion-run' : '');
-            if (bgMode === 'blur') nextCanvas.className = 'blur-canvas visible';
+            if (useBlurBg) nextCanvas.className = 'blur-canvas visible';
           }, 440);
         } else if (transitionMode === 'none') {
           nextImg.className = 'slide-img active' + (motionMode === 'subtle' ? ' motion-run' : '');
-          if (bgMode === 'blur') nextCanvas.className = 'blur-canvas visible';
+          if (useBlurBg) nextCanvas.className = 'blur-canvas visible';
           if (prevIdx >= 0 && prevIdx !== nextIdx) {
             clearSlot(prevIdx);
           }
         } else {
           // Smooth crossfade (fade)
           nextImg.className = 'slide-img active' + (motionMode === 'subtle' ? ' motion-run' : '');
-          if (bgMode === 'blur') nextCanvas.className = 'blur-canvas visible';
+          if (useBlurBg) nextCanvas.className = 'blur-canvas visible';
           if (prevIdx >= 0 && prevIdx !== nextIdx) {
             slots[prevIdx].className = 'slide-img';
-            if (bgMode === 'blur') blurCanvases[prevIdx].className = 'blur-canvas';
+            if (useBlurBg) blurCanvases[prevIdx].className = 'blur-canvas';
             setTimeout(function () {
               if (activeSlotIdx !== prevIdx) {
                 clearSlot(prevIdx);
@@ -951,6 +969,63 @@
         }, delayMs);
       }
 
+      // ================= LIVE SETTINGS SYNC (LIGHTWEIGHT 5s PING) =================
+      var pingInFlight = false;
+      function buildPingUrl() {
+        var rawSearch = window.location.search || '';
+        var sep = rawSearch ? '&' : '?';
+        return '/api/wallpanel/ping' + rawSearch + sep + '_p=' + String(new Date().getTime());
+      }
+
+      function pollConfigPing() {
+        if (pingInFlight) return;
+        pingInFlight = true;
+        var xhr = new XMLHttpRequest();
+        xhr.open('GET', buildPingUrl(), true);
+        xhr.timeout = 4500;
+        xhr.onreadystatechange = function () {
+          if (xhr.readyState !== 4) return;
+          pingInFlight = false;
+          if (xhr.status === 404) {
+            if (!stoppedByDisable) {
+              stoppedByDisable = true;
+              if (slideTimer) clearTimeout(slideTimer);
+              if (refreshTimer) clearTimeout(refreshTimer);
+              clearSlot(0);
+              clearSlot(1);
+              activeSlotIdx = -1;
+              setStatusNote('Слайдшоу отключено в настройках Pixie');
+            }
+            return;
+          }
+          if (xhr.status >= 200 && xhr.status < 300) {
+            try {
+              var res = JSON.parse(xhr.responseText);
+              if (stoppedByDisable) {
+                window.location.reload();
+                return;
+              }
+              if (initialConfigSig && res && res.sig && res.sig !== initialConfigSig) {
+                window.location.reload();
+                return;
+              }
+            } catch (e) {}
+          }
+        };
+        xhr.ontimeout = function () {
+          pingInFlight = false;
+        };
+        xhr.onerror = function () {
+          pingInFlight = false;
+        };
+        try {
+          xhr.send(null);
+        } catch (e) {
+          pingInFlight = false;
+        }
+      }
+
+      setInterval(pollConfigPing, 5000);
       fetchPlaylist(true);
     })();
   </script>

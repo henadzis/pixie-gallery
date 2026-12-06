@@ -256,7 +256,9 @@ _exif_mem_cache: Optional[OrderedDict] = None
 
 _wallpanel_cache_lock = threading.Lock()
 _wallpanel_list_cache: dict[tuple, tuple[float, list[dict], int, int]] = {}
+_wallpanel_orient_cache: dict[tuple[str, int], bool] = {}
 WALLPANEL_LIST_CACHE_TTL = 120.0
+WALLPANEL_ORIENT_CACHE_MAX = 50000
 
 
 def _invalidate_wallpanel_cache():
@@ -348,12 +350,18 @@ def default_settings_dict() -> dict:
         "wallpanel_lib": _env_str("WALLPANEL_DEFAULT_LIB", "default") or "default",
         "wallpanel_albums": env_albums,
         "wallpanel_cache_only": _env_bool("WALLPANEL_CACHE_ONLY", False),
+        "wallpanel_landscape_only": _env_bool("WALLPANEL_LANDSCAPE_ONLY", False),
         "wallpanel_mode": _normalize_wallpanel_choice(
             _env_str("WALLPANEL_DEFAULT_MODE", "split"),
             ("split", "fullscreen"),
             "split"
         ),
         "wallpanel_ratio": _env_int("WALLPANEL_DEFAULT_RATIO", 35, 28, 50),
+        "wallpanel_fit": _normalize_wallpanel_choice(
+            _env_str("WALLPANEL_DEFAULT_FIT", "cover"),
+            ("cover", "contain"),
+            "cover"
+        ),
         "wallpanel_bg": _normalize_wallpanel_choice(
             _env_str("WALLPANEL_DEFAULT_BG", "black"),
             ("black", "blur"),
@@ -2615,8 +2623,10 @@ class SettingsUpdateRequest(BaseModel):
     wallpanel_lib: Optional[str] = None
     wallpanel_albums: Optional[List[str]] = None
     wallpanel_cache_only: Optional[bool] = None
+    wallpanel_landscape_only: Optional[bool] = None
     wallpanel_mode: Optional[str] = None
     wallpanel_ratio: Optional[int] = None
+    wallpanel_fit: Optional[str] = None
     wallpanel_bg: Optional[str] = None
     wallpanel_interval: Optional[int] = None
     wallpanel_order: Optional[str] = None
@@ -2794,12 +2804,18 @@ def update_settings(req: SettingsUpdateRequest, user: dict = Depends(get_current
                 wp_albums.append(cleaned_a)
 
     wp_cache_only = bool(prev_s.get("wallpanel_cache_only", False)) if req.wallpanel_cache_only is None else bool(req.wallpanel_cache_only)
+    wp_landscape_only = bool(prev_s.get("wallpanel_landscape_only", False)) if req.wallpanel_landscape_only is None else bool(req.wallpanel_landscape_only)
     wp_mode = _normalize_wallpanel_choice(
         prev_s.get("wallpanel_mode", "split") if req.wallpanel_mode is None else req.wallpanel_mode,
         ("split", "fullscreen"),
         "split"
     )
     wp_ratio = _clamp_int(req.wallpanel_ratio, "wallpanel_ratio", 35, 28, 50)
+    wp_fit = _normalize_wallpanel_choice(
+        prev_s.get("wallpanel_fit", "cover") if req.wallpanel_fit is None else req.wallpanel_fit,
+        ("cover", "contain"),
+        "cover"
+    )
     wp_bg = _normalize_wallpanel_choice(
         prev_s.get("wallpanel_bg", "black") if req.wallpanel_bg is None else req.wallpanel_bg,
         ("black", "blur"),
@@ -2857,8 +2873,10 @@ def update_settings(req: SettingsUpdateRequest, user: dict = Depends(get_current
         "wallpanel_lib": wp_lib,
         "wallpanel_albums": wp_albums,
         "wallpanel_cache_only": wp_cache_only,
+        "wallpanel_landscape_only": wp_landscape_only,
         "wallpanel_mode": wp_mode,
         "wallpanel_ratio": wp_ratio,
+        "wallpanel_fit": wp_fit,
         "wallpanel_bg": wp_bg,
         "wallpanel_interval": wp_interval,
         "wallpanel_order": wp_order,
@@ -6014,6 +6032,7 @@ def _resolve_wallpanel_config(request: Request, db: dict) -> dict:
 
     mode = _normalize_wallpanel_choice(qp.get("mode") or s.get("wallpanel_mode", "split"), ("split", "fullscreen"), "split")
     ratio = _parse_int_query(qp.get("ratio"), int(s.get("wallpanel_ratio", 35)), 28, 50)
+    fit = _normalize_wallpanel_choice(qp.get("fit") or s.get("wallpanel_fit", "cover"), ("cover", "contain"), "cover")
     bg = _normalize_wallpanel_choice(qp.get("bg") or s.get("wallpanel_bg", "black"), ("black", "blur"), "black")
     interval = _parse_int_query(qp.get("interval"), int(s.get("wallpanel_interval", 20)), 5, 3600)
     order = _normalize_wallpanel_choice(qp.get("order") or s.get("wallpanel_order", "random"), ("random", "sequential"), "random")
@@ -6026,6 +6045,24 @@ def _resolve_wallpanel_config(request: Request, db: dict) -> dict:
     seconds = _parse_bool_query(qp.get("seconds"), bool(s.get("wallpanel_seconds", False)))
     refresh = _parse_int_query(qp.get("refresh"), int(s.get("wallpanel_refresh", 1800)), 60, 86400)
     cache_only = _parse_bool_query(qp.get("cache_only"), bool(s.get("wallpanel_cache_only", False)))
+
+    qp_land_raw = qp.get("landscape_only")
+    if qp_land_raw is None:
+        qp_land_raw = qp.get("landscape")
+    qp_orient = (qp.get("orientation") or "").strip().lower()
+    if qp_land_raw is not None and qp_land_raw.strip() != "":
+        landscape_only = _parse_bool_query(qp_land_raw, bool(s.get("wallpanel_landscape_only", False)))
+        url_has_landscape_override = True
+    elif qp_orient in ("landscape", "horizontal"):
+        landscape_only = True
+        url_has_landscape_override = True
+    elif qp_orient in ("all", "any"):
+        landscape_only = False
+        url_has_landscape_override = True
+    else:
+        landscape_only = bool(s.get("wallpanel_landscape_only", False))
+        url_has_landscape_override = False
+
     recursive = _parse_bool_query(qp.get("recursive"), True)
 
     saved_source = _normalize_wallpanel_choice(s.get("wallpanel_source", "all"), ("all", "library", "albums"), "all")
@@ -6066,6 +6103,7 @@ def _resolve_wallpanel_config(request: Request, db: dict) -> dict:
     sig_payload = json.dumps({
         "mode": mode,
         "ratio": ratio,
+        "fit": fit,
         "bg": bg,
         "interval": interval,
         "order": order,
@@ -6078,6 +6116,7 @@ def _resolve_wallpanel_config(request: Request, db: dict) -> dict:
         "seconds": seconds,
         "refresh": refresh,
         "cache_only": cache_only,
+        "landscape_only": landscape_only,
         "recursive": recursive,
         "source": source,
         "lib": lib_id,
@@ -6088,6 +6127,7 @@ def _resolve_wallpanel_config(request: Request, db: dict) -> dict:
     return {
         "mode": mode,
         "ratio": ratio,
+        "fit": fit,
         "bg": bg,
         "interval": interval,
         "order": order,
@@ -6100,6 +6140,7 @@ def _resolve_wallpanel_config(request: Request, db: dict) -> dict:
         "seconds": seconds,
         "refresh": refresh,
         "cache_only": cache_only,
+        "landscape_only": landscape_only,
         "recursive": recursive,
         "source": source,
         "lib": lib_id,
@@ -6112,6 +6153,7 @@ def _resolve_wallpanel_config(request: Request, db: dict) -> dict:
             or bool(qp_lib)
         ),
         "url_has_cache_override": qp.get("cache_only") is not None and qp.get("cache_only").strip() != "",
+        "url_has_landscape_override": url_has_landscape_override,
     }
 
 
@@ -6121,6 +6163,47 @@ def _thumb_1200_cache_file(orig_path: Path, stat_mtime: float) -> Path:
     return CACHE_DIR / hash_name[:2] / hash_name
 
 
+def _is_photo_landscape(orig_path: Path, stat_mtime: float, cache_file_1200: Optional[Path] = None) -> bool:
+    """
+    Fast, header-only check whether a photo is landscape (effective width > height after EXIF orientation).
+    Uses cached 1200px WebP header first (already EXIF-transposed), else reads only the original header + EXIF tag 274.
+    Results are memoized in RAM by (path, int(mtime)).
+    """
+    okey = (str(orig_path), int(stat_mtime))
+    with _wallpanel_cache_lock:
+        cached_val = _wallpanel_orient_cache.get(okey)
+        if cached_val is not None:
+            return cached_val
+
+    is_land = True
+    try:
+        if cache_file_1200 is not None and cache_file_1200.exists():
+            with Image.open(cache_file_1200) as cimg:
+                w, h = cimg.size
+            is_land = w > h
+        else:
+            with Image.open(orig_path) as img:
+                w, h = img.size
+                orient = 1
+                try:
+                    raw_exif = img.getexif()
+                    if raw_exif:
+                        orient = int(raw_exif.get(274, 1) or 1)
+                except Exception:
+                    orient = 1
+                if orient in (5, 6, 7, 8):
+                    w, h = h, w
+                is_land = w > h
+    except Exception:
+        is_land = True
+
+    with _wallpanel_cache_lock:
+        if len(_wallpanel_orient_cache) >= WALLPANEL_ORIENT_CACHE_MAX:
+            _wallpanel_orient_cache.clear()
+        _wallpanel_orient_cache[okey] = is_land
+    return is_land
+
+
 def _collect_wallpanel_photos(
     db: dict,
     source: str,
@@ -6128,6 +6211,7 @@ def _collect_wallpanel_photos(
     albums: list[str],
     recursive: bool = True,
     cache_only: bool = False,
+    landscape_only: bool = False,
     use_cache: bool = True
 ) -> tuple[list[dict], frozenset[tuple[str, str]], int, int]:
     """
@@ -6141,6 +6225,7 @@ def _collect_wallpanel_photos(
         tuple(albums),
         bool(recursive),
         bool(cache_only),
+        bool(landscape_only),
     )
     now = time.time()
     if use_cache:
@@ -6204,7 +6289,10 @@ def _collect_wallpanel_photos(
                 pair = (lid, rel_posix)
                 if pair in collected:
                     continue
-                is_cached = _thumb_1200_cache_file(fp, st.st_mtime).exists()
+                cache_f = _thumb_1200_cache_file(fp, st.st_mtime)
+                is_cached = cache_f.exists()
+                if landscape_only and not _is_photo_landscape(fp, st.st_mtime, cache_f if is_cached else None):
+                    continue
                 collected[pair] = ({"l": lid, "p": rel_posix, "v": str(int(st.st_mtime))}, is_cached)
 
     if source == "all":
@@ -6319,6 +6407,21 @@ async def wallpanel_page(
     )
 
 
+@app.get("/api/wallpanel/ping")
+def wallpanel_ping(
+    request: Request,
+    token: Optional[str] = None,
+    pixie_token: Optional[str] = Cookie(default=None)
+):
+    db = load_db()
+    _check_wallpanel_access(db, token=token, pixie_token=pixie_token)
+    cfg = _resolve_wallpanel_config(request, db)
+    return JSONResponse(
+        {"ok": True, "sig": cfg["config_sig"]},
+        headers={"Cache-Control": "no-store, no-cache, must-revalidate"}
+    )
+
+
 @app.get("/api/wallpanel/photos")
 def get_wallpanel_photos(
     request: Request,
@@ -6335,6 +6438,7 @@ def get_wallpanel_photos(
         albums=cfg["albums"],
         recursive=cfg["recursive"],
         cache_only=cfg["cache_only"],
+        landscape_only=cfg["landscape_only"],
         use_cache=True
     )
     return {
@@ -6342,6 +6446,7 @@ def get_wallpanel_photos(
         "total_count": total_photos,
         "cached_count": cached_1200_photos,
         "cache_only": cfg["cache_only"],
+        "landscape_only": cfg["landscape_only"],
         "config_sig": cfg["config_sig"],
         "items": items
     }
@@ -6383,6 +6488,7 @@ def get_wallpanel_image(
         albums=eff_albums,
         recursive=cfg["recursive"],
         cache_only=cfg["cache_only"],
+        landscape_only=cfg["landscape_only"],
         use_cache=True
     )
     if (req_lib, rel_clean) not in allowed_pairs:
@@ -6423,6 +6529,7 @@ def get_wallpanel_stats(
     lib: Optional[str] = None,
     albums: Optional[str] = None,
     cache_only: Optional[bool] = None,
+    landscape_only: Optional[bool] = None,
     user: dict = Depends(get_current_user)
 ):
     if user["role"] != "admin":
@@ -6440,6 +6547,7 @@ def get_wallpanel_stats(
     else:
         eff_albums = s.get("wallpanel_albums") if isinstance(s.get("wallpanel_albums"), list) else []
     eff_cache_only = bool(s.get("wallpanel_cache_only", False)) if cache_only is None else bool(cache_only)
+    eff_landscape_only = bool(s.get("wallpanel_landscape_only", False)) if landscape_only is None else bool(landscape_only)
 
     items, _, total_photos, cached_1200_photos = _collect_wallpanel_photos(
         db,
@@ -6448,11 +6556,13 @@ def get_wallpanel_stats(
         albums=eff_albums,
         recursive=True,
         cache_only=eff_cache_only,
+        landscape_only=eff_landscape_only,
         use_cache=False
     )
     return {
         "total_photos": total_photos,
         "cached_1200_photos": cached_1200_photos,
         "selected_photos": len(items),
-        "cache_only": eff_cache_only
+        "cache_only": eff_cache_only,
+        "landscape_only": eff_landscape_only
     }
