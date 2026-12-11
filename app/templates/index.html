@@ -231,7 +231,7 @@
           </div>
         </div>
 
-        <span id="header-brand-title" class="hidden sm:inline serif-title text-lg md:text-2xl tracking-[0.2em] uppercase font-medium text-left ml-1 truncate select-none">
+        <span id="header-brand-title" class="hidden sm:inline serif-title text-lg lg:text-2xl tracking-[0.2em] uppercase font-medium text-left ml-1 truncate select-none">
           {{ title }}
         </span>
       </div>
@@ -277,16 +277,22 @@
         </button>
 
         <div class="hidden md:inline-flex">
-          <button id="settings-btn" onclick="openSettingsModal()" class="hidden inline-flex items-center gap-1.5 border border-stone-300 dark:border-stone-700 hover:border-stone-800 dark:hover:border-stone-300 px-3 py-1.5 transition">
+          <button id="settings-btn" onclick="openSettingsModal()" title="Настройки" data-i18n-title="nav_settings" class="hidden inline-flex items-center gap-1.5 border border-stone-300 dark:border-stone-700 hover:border-stone-800 dark:hover:border-stone-300 px-2.5 lg:px-3 py-1.5 transition">
             <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="12" cy="12" r="3"></circle>
               <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
             </svg>
-            <span class="hidden md:inline" data-i18n="nav_settings">Настройки</span>
+            <span class="hidden lg:inline" data-i18n="nav_settings">Настройки</span>
           </button>
         </div>
 
-        <span id="current-user-badge" class="text-stone-400 hidden xl:inline"></span>
+        <div id="current-user-badge-wrap" class="hidden md:inline-flex items-center gap-1.5 text-stone-500 dark:text-stone-400 max-w-[120px] lg:max-w-[160px] shrink-0">
+          <svg class="w-3.5 h-3.5 shrink-0 opacity-75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+            <circle cx="12" cy="7" r="4"></circle>
+          </svg>
+          <span id="current-user-badge" class="truncate"></span>
+        </div>
 
         <!-- Мобильное меню (бутерброд) -->
         <div id="mobile-menu-wrap" class="relative md:hidden shrink-0">
@@ -632,6 +638,13 @@
           <div class="md:mt-auto px-2 py-1 text-[11px] text-stone-400 dark:text-stone-500 whitespace-nowrap flex items-center gap-1">
             <span data-i18n="app_version_label">Версия программы:</span>
             <span class="font-mono text-stone-500 dark:text-stone-400">{{ app_version }}</span>
+          </div>
+          <div id="settings-current-user-wrap" class="px-2.5 py-1.5 text-xs text-stone-600 dark:text-stone-300 whitespace-nowrap flex items-center gap-2 border border-stone-200/80 dark:border-stone-800 bg-white/70 dark:bg-[#1a1a1a]">
+            <svg class="w-3.5 h-3.5 shrink-0 text-stone-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+              <circle cx="12" cy="7" r="4"></circle>
+            </svg>
+            <span id="settings-current-user" class="font-medium truncate"></span>
           </div>
           <button type="button" onclick="closeSettingsModal(); handleLogout();" class="whitespace-nowrap flex items-center gap-2 px-3 py-2 text-xs tracking-wider uppercase border border-red-200 dark:border-red-900/50 text-red-600 dark:text-red-400 bg-white dark:bg-[#1e1e1e] hover:bg-red-50 dark:hover:bg-red-950/30 transition text-left">
             <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
@@ -1445,12 +1458,19 @@
                       </select>
                     </div>
 
-                    <div class="space-y-1 sm:col-span-2">
+                    <div class="space-y-1">
                       <label for="opt-wp-motion" class="text-[11px] uppercase tracking-wider text-stone-500" data-i18n="wp_motion_label">Движение фото во время показа</label>
-                      <select id="opt-wp-motion" class="w-full sm:w-1/2 border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#121212] px-3 py-2 text-xs">
+                      <select id="opt-wp-motion" class="w-full border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#121212] px-3 py-2 text-xs">
                         <option value="off" data-i18n="wp_motion_off">Выкл (статика, рекомендуется для Fire 7)</option>
                         <option value="subtle" data-i18n="wp_motion_subtle">Лёгкий медленный зум (~4%)</option>
                       </select>
+                    </div>
+
+                    <div class="flex items-end pb-2">
+                      <label class="flex items-center gap-2 cursor-pointer text-xs text-stone-700 dark:text-stone-300">
+                        <input id="opt-wp-show-album" type="checkbox" class="w-4 h-4 accent-stone-900 dark:accent-stone-200">
+                        <span data-i18n="wp_show_album_label">Показывать название альбома</span>
+                      </label>
                     </div>
                   </div>
                 </div>
@@ -1815,6 +1835,7 @@
         wp_motion_label: 'Движение фото во время показа',
         wp_motion_off: 'Выкл (статика, рекомендуется для Fire 7)',
         wp_motion_subtle: 'Лёгкий медленный зум (~4%)',
+        wp_show_album_label: 'Показывать название альбома',
         wp_clock_section: 'Часы, дата и защита от выгорания',
         wp_locale_label: 'Локаль даты',
         wp_tz_label: 'Часовой пояс (IANA)',
@@ -2208,6 +2229,7 @@
         wp_motion_label: 'Photo motion during display',
         wp_motion_off: 'Off (static, recommended for Fire 7)',
         wp_motion_subtle: 'Subtle slow zoom (~4%)',
+        wp_show_album_label: 'Show album name',
         wp_clock_section: 'Clock, Date & Burn-in Protection',
         wp_locale_label: 'Date Locale',
         wp_tz_label: 'Timezone (IANA)',
@@ -2777,6 +2799,20 @@
       document.querySelectorAll(`input[name="picker-access-mode"][value="${mode}"]`).forEach(r => { r.checked = true; });
     }
 
+    function updateCurrentUserDisplay(username) {
+      const name = username || '';
+      const badgeEl = document.getElementById('current-user-badge');
+      if (badgeEl) badgeEl.textContent = name;
+      const badgeWrapEl = document.getElementById('current-user-badge-wrap');
+      if (badgeWrapEl) badgeWrapEl.title = name;
+      const mobileUsernameEl = document.getElementById('mobile-menu-username');
+      if (mobileUsernameEl) mobileUsernameEl.textContent = name;
+      const settingsUserEl = document.getElementById('settings-current-user');
+      if (settingsUserEl) settingsUserEl.textContent = name;
+      const settingsUserWrapEl = document.getElementById('settings-current-user-wrap');
+      if (settingsUserWrapEl) settingsUserWrapEl.title = name;
+    }
+
     async function initApp() {
       applyPreferences();
       const meRes = await fetch('/api/me');
@@ -2789,9 +2825,7 @@
       appSettings = meData.settings;
 
       document.getElementById('login-screen').classList.add('hidden');
-      document.getElementById('current-user-badge').textContent = currentUser.username;
-      const mobileUsernameEl = document.getElementById('mobile-menu-username');
-      if (mobileUsernameEl) mobileUsernameEl.textContent = currentUser.username;
+      updateCurrentUserDisplay(currentUser.username);
 
       const titleText = (appSettings.gallery_title || '').trim();
       document.title = titleText || 'Photo Archive';
@@ -5868,6 +5902,7 @@
       setVal('opt-wp-interval', appSettings.wallpanel_interval !== undefined ? appSettings.wallpanel_interval : 20);
       setVal('opt-wp-transition', appSettings.wallpanel_transition || 'fade');
       setVal('opt-wp-motion', appSettings.wallpanel_motion || 'off');
+      setChk('opt-wp-show-album', appSettings.wallpanel_show_album !== false);
       setVal('opt-wp-locale', appSettings.wallpanel_locale || 'ru-RU');
       setVal('opt-wp-tz', appSettings.wallpanel_tz || '');
       setChk('opt-wp-seconds', !!appSettings.wallpanel_seconds);
@@ -5907,6 +5942,7 @@
       appSettings.wallpanel_interval = parseInt(document.getElementById('opt-wp-interval')?.value || '20', 10) || 20;
       appSettings.wallpanel_transition = document.getElementById('opt-wp-transition')?.value || 'fade';
       appSettings.wallpanel_motion = document.getElementById('opt-wp-motion')?.value || 'off';
+      appSettings.wallpanel_show_album = !!document.getElementById('opt-wp-show-album')?.checked;
       appSettings.wallpanel_locale = (document.getElementById('opt-wp-locale')?.value || 'ru-RU').trim() || 'ru-RU';
       appSettings.wallpanel_tz = (document.getElementById('opt-wp-tz')?.value || '').trim();
       appSettings.wallpanel_seconds = !!document.getElementById('opt-wp-seconds')?.checked;
@@ -6929,10 +6965,7 @@
       if (res.ok) {
         if (currentUser && origName && origName === currentUser.username && username !== origName) {
           currentUser.username = username;
-          const badgeEl = document.getElementById('current-user-badge');
-          if (badgeEl) badgeEl.textContent = username;
-          const mobileUsernameEl = document.getElementById('mobile-current-user-badge');
-          if (mobileUsernameEl) mobileUsernameEl.textContent = username;
+          updateCurrentUserDisplay(username);
         }
         resetUserForm();
         await loadUsersList();

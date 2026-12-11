@@ -59,6 +59,7 @@ Pixie Gallery включает изолированный, сверхлёгки�
 | `swap` | `0`–`86400` | `600` | Период смены сторон / углов (сек; `0` = выкл) |
 | `shift` | `0`–`3600` | `60` | Период пиксельного сдвига часов (сек; `0` = выкл) |
 | `seconds` | `0` \| `1` | `0` | Показывать секунды в часах |
+| `show_album` | `1` \| `0` | `1` | Показывать название папки альбома в противоположном от часов углу |
 | `locale` / `lang` | `ru-RU`, `en-US`, … | `ru-RU` | Локаль отображения даты и дня недели |
 | `tz` | IANA (`Europe/Moscow`) | время планшета | Часовой пояс часов |
 | `lib` | ID библиотеки | из настроек | Переопределить библиотеку |
@@ -96,4 +97,5 @@ http://192.168.1.10:8085/wallpanel?token=SECRET&mode=fullscreen&bg=blur&interval
 - `WALLPANEL_DEFAULT_LOCALE=ru-RU`
 - `WALLPANEL_DEFAULT_TZ=` (или стандартная `TZ=Europe/Moscow`)
 - `WALLPANEL_DEFAULT_SECONDS=false`
+- `WALLPANEL_SHOW_ALBUM=true`
 - `WALLPANEL_REFRESH_INTERVAL=1800`

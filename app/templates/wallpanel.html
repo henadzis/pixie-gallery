@@ -297,6 +297,99 @@
       color: #ffffff;
     }
 
+    #album-caption {
+      position: absolute;
+      z-index: 5;
+      pointer-events: none;
+      opacity: 0;
+      -webkit-transition: opacity 0.45s ease;
+      transition: opacity 0.45s ease;
+    }
+    #album-caption.visible {
+      opacity: 1;
+    }
+    body.hide-album #album-caption {
+      display: none;
+    }
+    body.mode-fullscreen.fs-moving #album-caption,
+    body.mode-fullscreen.fs-moving #album-caption.visible {
+      opacity: 0;
+    }
+    /* Fullscreen mode: diagonally opposite corner from clock */
+    body.mode-fullscreen.pos-bl #album-caption {
+      top: 24px;
+      right: 32px;
+      bottom: auto;
+      left: auto;
+      text-align: right;
+      max-width: 52%;
+    }
+    body.mode-fullscreen.pos-br #album-caption {
+      top: 24px;
+      left: 32px;
+      bottom: auto;
+      right: auto;
+      text-align: left;
+      max-width: 52%;
+    }
+    body.mode-fullscreen.pos-tr #album-caption {
+      bottom: 26px;
+      left: 32px;
+      top: auto;
+      right: auto;
+      text-align: left;
+      max-width: 52%;
+    }
+    body.mode-fullscreen.pos-tl #album-caption {
+      bottom: 26px;
+      right: 32px;
+      top: auto;
+      left: auto;
+      text-align: right;
+      max-width: 52%;
+    }
+    /* Split mode: bottom corner of photo pane farthest from clock */
+    body.mode-split.split-clock-left #album-caption {
+      bottom: 20px;
+      right: 24px;
+      top: auto;
+      left: auto;
+      text-align: right;
+      max-width: 78%;
+    }
+    body.mode-split.split-clock-right #album-caption {
+      bottom: 20px;
+      left: 24px;
+      top: auto;
+      right: auto;
+      text-align: left;
+      max-width: 78%;
+    }
+    #album-shift {
+      display: inline-block;
+      max-width: 100%;
+      -webkit-transform: translate3d(0, 0, 0);
+      transform: translate3d(0, 0, 0);
+      -webkit-transition: -webkit-transform 1.2s ease;
+      transition: transform 1.2s ease;
+    }
+    #album-title {
+      display: inline-block;
+      max-width: 100%;
+      padding: 6px 12px;
+      border-radius: 6px;
+      background: rgba(0, 0, 0, 0.44);
+      color: rgba(255, 255, 255, 0.92);
+      font-weight: 400;
+      line-height: 1.28;
+      letter-spacing: 0.01em;
+      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
+      white-space: normal;
+      word-wrap: break-word;
+      overflow: hidden;
+      max-height: 3.1em;
+    }
+
     #status-note {
       position: absolute;
       bottom: 14px;
@@ -323,6 +416,11 @@
       <div id="blur-dim"></div>
       <img id="slot-a" class="slide-img" alt="">
       <img id="slot-b" class="slide-img" alt="">
+      <div id="album-caption">
+        <div id="album-shift">
+          <span id="album-title"></span>
+        </div>
+      </div>
       <div id="status-note"></div>
     </div>
     <div id="fs-scrim"></div>
@@ -352,6 +450,9 @@
       var clockTimeEl = document.getElementById('clock-time');
       var clockWeekdayEl = document.getElementById('clock-weekday');
       var clockDateEl = document.getElementById('clock-date');
+      var albumCaptionEl = document.getElementById('album-caption');
+      var albumShiftEl = document.getElementById('album-shift');
+      var albumTitleEl = document.getElementById('album-title');
       var statusNoteEl = document.getElementById('status-note');
 
       var slots = [
@@ -378,13 +479,14 @@
       var shiftSec = parseInt(CFG.shift, 10);
       if (isNaN(shiftSec) || shiftSec < 0) shiftSec = 60;
       var showSeconds = !!CFG.seconds;
+      var showAlbum = (CFG.show_album !== false);
       var locale = (CFG.locale || 'ru-RU');
       var tz = (CFG.tz || '');
       var refreshMs = Math.max(60, parseInt(CFG.refresh, 10) || 1800) * 1000;
       var initialConfigSig = CFG.config_sig || '';
 
       // Apply body classes
-      body.className = 'mode-' + mode + ' fit-' + fitMode + ' bg-' + bgMode + ' tr-' + transitionMode + ' motion-' + motionMode + (mode === 'fullscreen' ? ' pos-bl' : '');
+      body.className = 'mode-' + mode + ' fit-' + fitMode + ' bg-' + bgMode + ' tr-' + transitionMode + ' motion-' + motionMode + (showAlbum ? '' : ' hide-album') + (mode === 'fullscreen' ? ' pos-bl' : ' split-clock-left');
 
       // Layout state
       var splitClockOnRight = false;
@@ -393,6 +495,8 @@
 
       // Slideshow state
       var playlist = [];
+      var libNames = {};
+      var currentAlbumLabel = '';
       var deck = [];
       var deckPos = 0;
       var lastShownKey = '';
@@ -427,10 +531,44 @@
         }
       }
 
+      function extractAlbumLabel(item) {
+        if (!item || !item.p) return '';
+        var parts = String(item.p).split('/');
+        if (parts.length >= 2) {
+          return parts[parts.length - 2] || '';
+        }
+        if (item.l && libNames[item.l]) {
+          return libNames[item.l];
+        }
+        return '';
+      }
+
+      function setAlbumCaption(label) {
+        var clean = (showAlbum && label) ? String(label) : '';
+        if (!clean) {
+          currentAlbumLabel = '';
+          if (albumCaptionEl) albumCaptionEl.className = '';
+          if (albumTitleEl) albumTitleEl.textContent = '';
+          return;
+        }
+        if (currentAlbumLabel !== clean) {
+          currentAlbumLabel = clean;
+          if (albumTitleEl) albumTitleEl.textContent = clean;
+        }
+        if (albumCaptionEl && albumCaptionEl.className !== 'visible') {
+          albumCaptionEl.className = 'visible';
+        }
+      }
+
       // ================= RESPONSIVE LAYOUT & FONT SIZING =================
       function applySplitGeometry() {
         if (mode !== 'split') return;
         var photoPct = 100 - ratio;
+        var cleanCls = body.className
+          .replace(/\bsplit-clock-(left|right)\b/g, '')
+          .replace(/\s+/g, ' ')
+          .replace(/^\s+|\s+$/g, '');
+        body.className = cleanCls + (splitClockOnRight ? ' split-clock-right' : ' split-clock-left');
         if (!splitClockOnRight) {
           clockPane.style.left = '0%';
           clockPane.style.right = 'auto';
@@ -454,6 +592,7 @@
         var timeSize;
         var weekdaySize;
         var dateSize;
+        var albumSize;
 
         if (mode === 'split') {
           var paneW = vw * (ratio / 100);
@@ -472,9 +611,16 @@
           dateSize = Math.max(18, Math.floor(timeSize * 0.26));
         }
 
+        albumSize = Math.floor(Math.min(vw * 0.018, vh * 0.032));
+        if (albumSize < 13) albumSize = 13;
+        if (albumSize > 24) albumSize = 24;
+
         clockTimeEl.style.fontSize = timeSize + 'px';
         clockWeekdayEl.style.fontSize = weekdaySize + 'px';
         clockDateEl.style.fontSize = dateSize + 'px';
+        if (albumTitleEl) {
+          albumTitleEl.style.fontSize = albumSize + 'px';
+        }
       }
 
       applySplitGeometry();
@@ -580,6 +726,13 @@
         var tf = 'translate3d(' + dx + 'px, ' + dy + 'px, 0)';
         clockShiftEl.style.webkitTransform = tf;
         clockShiftEl.style.transform = tf;
+        if (albumShiftEl) {
+          var adx = Math.round(-dx * 0.5);
+          var ady = Math.round(-dy * 0.5);
+          var atf = 'translate3d(' + adx + 'px, ' + ady + 'px, 0)';
+          albumShiftEl.style.webkitTransform = atf;
+          albumShiftEl.style.transform = atf;
+        }
       }
 
       if (shiftSec > 0) {
@@ -783,6 +936,7 @@
         lastShownKey = item.l + '::' + item.p;
         activeSlotIdx = nextIdx;
         setStatusNote('');
+        var nextAlbumLabel = extractAlbumLabel(item);
 
         if (transitionMode === 'dip' && prevIdx >= 0 && prevIdx !== nextIdx) {
           slots[prevIdx].className = 'slide-img';
@@ -791,10 +945,12 @@
             clearSlot(prevIdx);
             nextImg.className = 'slide-img active' + (motionMode === 'subtle' ? ' motion-run' : '');
             if (useBlurBg) nextCanvas.className = 'blur-canvas visible';
+            setAlbumCaption(nextAlbumLabel);
           }, 440);
         } else if (transitionMode === 'none') {
           nextImg.className = 'slide-img active' + (motionMode === 'subtle' ? ' motion-run' : '');
           if (useBlurBg) nextCanvas.className = 'blur-canvas visible';
+          setAlbumCaption(nextAlbumLabel);
           if (prevIdx >= 0 && prevIdx !== nextIdx) {
             clearSlot(prevIdx);
           }
@@ -802,6 +958,7 @@
           // Smooth crossfade (fade)
           nextImg.className = 'slide-img active' + (motionMode === 'subtle' ? ' motion-run' : '');
           if (useBlurBg) nextCanvas.className = 'blur-canvas visible';
+          setAlbumCaption(nextAlbumLabel);
           if (prevIdx >= 0 && prevIdx !== nextIdx) {
             slots[prevIdx].className = 'slide-img';
             if (useBlurBg) blurCanvases[prevIdx].className = 'blur-canvas';
@@ -892,6 +1049,7 @@
             clearSlot(0);
             clearSlot(1);
             activeSlotIdx = -1;
+            setAlbumCaption('');
             setStatusNote('Слайдшоу отключено в настройках Pixie');
             return;
           }
@@ -904,6 +1062,9 @@
                 window.location.reload();
                 return;
               }
+              if (data && data.libs && typeof data.libs === 'object') {
+                libNames = data.libs;
+              }
               var newItems = (data && data.items && data.items.length) ? data.items : [];
               playlist = newItems;
               consecutiveErrors = 0;
@@ -912,6 +1073,7 @@
                 clearSlot(0);
                 clearSlot(1);
                 activeSlotIdx = -1;
+                setAlbumCaption('');
                 setStatusNote(
                   data.cache_only
                     ? 'Нет готовых фото в кэше 1200px для выбранного источника'
@@ -994,6 +1156,7 @@
               clearSlot(0);
               clearSlot(1);
               activeSlotIdx = -1;
+              setAlbumCaption('');
               setStatusNote('Слайдшоу отключено в настройках Pixie');
             }
             return;

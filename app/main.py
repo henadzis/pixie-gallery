@@ -388,6 +388,7 @@ def default_settings_dict() -> dict:
         "wallpanel_locale": _env_str("WALLPANEL_DEFAULT_LOCALE", "ru-RU") or "ru-RU",
         "wallpanel_tz": _env_str("WALLPANEL_DEFAULT_TZ", _env_str("TZ", "")),
         "wallpanel_seconds": _env_bool("WALLPANEL_DEFAULT_SECONDS", False),
+        "wallpanel_show_album": _env_bool("WALLPANEL_SHOW_ALBUM", True),
         "wallpanel_refresh": _env_int("WALLPANEL_REFRESH_INTERVAL", 1800, 60, 86400)
     }
 
@@ -2637,6 +2638,7 @@ class SettingsUpdateRequest(BaseModel):
     wallpanel_locale: Optional[str] = None
     wallpanel_tz: Optional[str] = None
     wallpanel_seconds: Optional[bool] = None
+    wallpanel_show_album: Optional[bool] = None
     wallpanel_refresh: Optional[int] = None
 
 
@@ -2842,6 +2844,7 @@ def update_settings(req: SettingsUpdateRequest, user: dict = Depends(get_current
     wp_locale = ((prev_s.get("wallpanel_locale") or "ru-RU") if req.wallpanel_locale is None else req.wallpanel_locale).strip() or "ru-RU"
     wp_tz = ((prev_s.get("wallpanel_tz") or "") if req.wallpanel_tz is None else req.wallpanel_tz).strip()
     wp_seconds = bool(prev_s.get("wallpanel_seconds", False)) if req.wallpanel_seconds is None else bool(req.wallpanel_seconds)
+    wp_show_album = bool(prev_s.get("wallpanel_show_album", True)) if req.wallpanel_show_album is None else bool(req.wallpanel_show_album)
     wp_refresh = _clamp_int(req.wallpanel_refresh, "wallpanel_refresh", 1800, 60, 86400)
 
     db["settings"] = {
@@ -2887,6 +2890,7 @@ def update_settings(req: SettingsUpdateRequest, user: dict = Depends(get_current
         "wallpanel_locale": wp_locale,
         "wallpanel_tz": wp_tz,
         "wallpanel_seconds": wp_seconds,
+        "wallpanel_show_album": wp_show_album,
         "wallpanel_refresh": wp_refresh
     }
     save_db(db)
@@ -6043,6 +6047,10 @@ def _resolve_wallpanel_config(request: Request, db: dict) -> dict:
     locale = (qp.get("locale") or qp.get("lang") or s.get("wallpanel_locale") or "ru-RU").strip() or "ru-RU"
     tz = (qp.get("tz") if qp.get("tz") is not None else (s.get("wallpanel_tz") or "")).strip()
     seconds = _parse_bool_query(qp.get("seconds"), bool(s.get("wallpanel_seconds", False)))
+    qp_show_album = qp.get("show_album")
+    if qp_show_album is None:
+        qp_show_album = qp.get("album_title")
+    show_album = _parse_bool_query(qp_show_album, bool(s.get("wallpanel_show_album", True)))
     refresh = _parse_int_query(qp.get("refresh"), int(s.get("wallpanel_refresh", 1800)), 60, 86400)
     cache_only = _parse_bool_query(qp.get("cache_only"), bool(s.get("wallpanel_cache_only", False)))
 
@@ -6114,6 +6122,7 @@ def _resolve_wallpanel_config(request: Request, db: dict) -> dict:
         "locale": locale,
         "tz": tz,
         "seconds": seconds,
+        "show_album": show_album,
         "refresh": refresh,
         "cache_only": cache_only,
         "landscape_only": landscape_only,
@@ -6138,6 +6147,7 @@ def _resolve_wallpanel_config(request: Request, db: dict) -> dict:
         "locale": locale,
         "tz": tz,
         "seconds": seconds,
+        "show_album": show_album,
         "refresh": refresh,
         "cache_only": cache_only,
         "landscape_only": landscape_only,
@@ -6441,6 +6451,12 @@ def get_wallpanel_photos(
         landscape_only=cfg["landscape_only"],
         use_cache=True
     )
+    used_libs = {it["l"] for it in items if it.get("l")}
+    libs_map = {
+        l.get("id", "default"): (l.get("name") or "").strip()
+        for l in get_libraries_list(db)
+        if l.get("id", "default") in used_libs and (l.get("name") or "").strip()
+    }
     return {
         "count": len(items),
         "total_count": total_photos,
@@ -6448,6 +6464,7 @@ def get_wallpanel_photos(
         "cache_only": cfg["cache_only"],
         "landscape_only": cfg["landscape_only"],
         "config_sig": cfg["config_sig"],
+        "libs": libs_map,
         "items": items
     }
 
