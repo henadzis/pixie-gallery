@@ -372,21 +372,11 @@
           <div class="flex flex-wrap items-center justify-between gap-3 mt-2">
             <p id="home-totals-summary" class="text-xs tracking-[0.15em] text-stone-500 dark:text-stone-400"></p>
             <div class="flex flex-wrap items-center gap-2">
-              <button type="button" id="home-merge-toggle-btn" onclick="toggleHomeMergeMode()" class="hidden inline-flex items-center gap-1.5 border border-stone-300 dark:border-stone-700 hover:border-stone-800 dark:hover:border-stone-300 px-3 py-1.5 text-xs tracking-[0.12em] uppercase transition">
-                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="8.5" y="14" width="7" height="7"/><path d="M6.5 10v2h11v-2M12 12v2"/></svg>
-                <span data-i18n="btn_merge_videos">Объединить видео</span>
-              </button>
               <a id="home-fav-zip-btn" href="#" class="hidden inline-flex items-center gap-1.5 bg-stone-900 hover:bg-black dark:bg-stone-100 dark:hover:bg-white dark:text-stone-900 text-white px-3.5 py-1.5 text-xs tracking-[0.12em] uppercase transition shadow-sm">
                 <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                 <span id="home-fav-zip-label" data-i18n="download_fav_zip">Скачать избранное (ZIP)</span>
               </a>
             </div>
-          </div>
-          <div id="home-merge-bar" class="hidden mt-4 p-3.5 bg-stone-100 dark:bg-[#1c1c1c] border border-stone-300 dark:border-stone-700 flex flex-wrap items-center gap-3 text-xs">
-            <span id="home-merge-count" class="font-semibold uppercase tracking-wider text-stone-700 dark:text-stone-200">Выбрано: 0</span>
-            <input type="text" id="home-merge-title" placeholder="Название фильма..." data-i18n-placeholder="merge_title_placeholder" class="flex-1 min-w-[200px] border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#121212] px-3 py-1.5 text-xs" />
-            <button type="button" id="home-merge-confirm-btn" onclick="confirmHomeMerge()" class="bg-stone-900 hover:bg-black dark:bg-stone-100 dark:hover:bg-white dark:text-stone-900 text-white px-4 py-1.5 uppercase tracking-wider transition disabled:opacity-40" data-i18n="btn_merge_confirm">Объединить</button>
-            <button type="button" onclick="toggleHomeMergeMode(false)" class="border border-stone-300 dark:border-stone-700 px-3 py-1.5 uppercase tracking-wider hover:bg-stone-200 dark:hover:bg-stone-800 transition" data-i18n="btn_cancel">Отмена</button>
           </div>
         </div>
         <div id="years-container" class="space-y-16"></div>
@@ -1316,11 +1306,11 @@
             </div>
           </div>
 
-          <!-- ВКЛАДКА 8: СЛАЙДШОУ (WALLPANEL / FIRE 7) -->
+          <!-- ВКЛАДКА 8: СЛАЙДШОУ (WALLPANEL) -->
           <div id="settings-panel-wallpanel" class="admin-only-setting settings-tab-panel hidden space-y-5">
             <div class="space-y-4">
               <div class="flex items-center justify-between gap-2">
-                <h3 class="text-xs tracking-[0.2em] uppercase font-semibold text-stone-500" data-i18n="wp_title">Лёгкое слайдшоу (WallPanel / Fire 7)</h3>
+                <h3 class="text-xs tracking-[0.2em] uppercase font-semibold text-stone-500" data-i18n="wp_title">Лёгкое слайдшоу (WallPanel)</h3>
               </div>
 
               <!-- Главный выключатель -->
@@ -1374,7 +1364,7 @@
                     <input id="opt-wp-landscape-only" type="checkbox" class="mt-0.5 w-4 h-4 accent-stone-900 dark:accent-stone-200">
                     <span class="text-xs text-stone-700 dark:text-stone-300 leading-snug">
                       <span class="font-medium" data-i18n="wp_landscape_only_label">Только горизонтальные фото (альбомная ориентация)</span>
-                      <span class="block text-[11px] text-stone-500 dark:text-stone-400" data-i18n="wp_landscape_only_desc">Пропускает вертикальные и квадратные кадры — идеально для горизонтального экрана Fire 7 и режима без чёрных полос.</span>
+                      <span class="block text-[11px] text-stone-500 dark:text-stone-400" data-i18n="wp_landscape_only_desc">Пропускает вертикальные и квадратные кадры — идеально для горизонтальных экранов и режима без чёрных полос.</span>
                     </span>
                   </label>
 
@@ -1394,7 +1384,7 @@
 
                 <!-- Внешний вид, переходы и длительность -->
                 <div class="bg-stone-50 dark:bg-[#202020] border border-stone-200 dark:border-stone-800 p-4 space-y-3">
-                  <div class="text-xs font-semibold uppercase tracking-wider text-stone-600 dark:text-stone-300" data-i18n="wp_display_section">Отображение, переходы и длительность (Fire 7)</div>
+                  <div class="text-xs font-semibold uppercase tracking-wider text-stone-600 dark:text-stone-300" data-i18n="wp_display_section">Отображение, переходы и длительность</div>
 
                   <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div class="space-y-1">
@@ -1461,7 +1451,7 @@
                     <div class="space-y-1">
                       <label for="opt-wp-motion" class="text-[11px] uppercase tracking-wider text-stone-500" data-i18n="wp_motion_label">Движение фото во время показа</label>
                       <select id="opt-wp-motion" class="w-full border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#121212] px-3 py-2 text-xs">
-                        <option value="off" data-i18n="wp_motion_off">Выкл (статика, рекомендуется для Fire 7)</option>
+                        <option value="off" data-i18n="wp_motion_off">Выкл (статика, минимальная нагрузка)</option>
                         <option value="subtle" data-i18n="wp_motion_subtle">Лёгкий медленный зум (~4%)</option>
                       </select>
                     </div>
@@ -1529,7 +1519,7 @@
                       <button type="button" onclick="copyWallpanelUrl()" id="wp-copy-btn" class="border border-stone-300 dark:border-stone-700 hover:border-stone-800 dark:hover:border-stone-300 px-3 py-2 text-[11px] uppercase tracking-wider transition" data-i18n="wp_btn_copy">Копировать</button>
                       <a id="wp-preview-link" href="/wallpanel" target="_blank" rel="noopener" class="border border-stone-300 dark:border-stone-700 hover:border-stone-800 dark:hover:border-stone-300 px-3 py-2 text-[11px] uppercase tracking-wider transition inline-block" data-i18n="wp_btn_preview">Предпросмотр</a>
                     </div>
-                    <p class="text-[11px] text-stone-500 dark:text-stone-400" data-i18n="wp_url_hint">Все настройки выше применяются автоматически к этой ссылке — при смене альбомов или режима на сервере перебивать URL на планшете не нужно.</p>
+                    <p class="text-[11px] text-stone-500 dark:text-stone-400" data-i18n="wp_url_hint">Все настройки выше применяются автоматически к этой ссылке — при смене альбомов или режима на сервере перебивать URL на устройстве не нужно.</p>
                   </div>
                 </div>
               </div>
@@ -1796,7 +1786,7 @@
         tip_clear_cache: 'Полностью удаляет все сгенерированные превью и транскодированные видео. Настройки, библиотеки и пользователи сохраняются.',
         tip_pregen: 'Заранее создаёт миниатюры (400px и 1200px) и кэширует EXIF/видео-метаданные для всех файлов, чтобы галерея открывалась мгновенно.',
         tab_wallpanel: 'Слайдшоу',
-        wp_title: 'Лёгкое слайдшоу (WallPanel / Fire 7)',
+        wp_title: 'Лёгкое слайдшоу (WallPanel)',
         wp_enable_label: 'Включить режим слайдшоу (/wallpanel)',
         wp_enable_desc: 'По умолчанию выключено. Работает на том же порту без отдельного контейнера и без фоновой нагрузки. В слайдшоу попадают строго только фотографии (видео и обложки видео исключаются), переиспользуется существующий кэш 1200px WebP.',
         wp_source_section: 'Источник фотографий и кэш',
@@ -1811,12 +1801,12 @@
         wp_cache_only_label: 'Только готовые фото из кэша 1200px (0% нагрузки на CPU NAS)',
         wp_cache_only_desc: 'Если включено — показываются только фото с уже созданным кэшем 1200px. Если выключено — готовые берутся из кэша, а отсутствующие один раз догенерируются в общий кэш Pixie.',
         wp_landscape_only_label: 'Только горизонтальные фото (альбомная ориентация)',
-        wp_landscape_only_desc: 'Пропускает вертикальные и квадратные кадры — идеально для горизонтального экрана Fire 7 и режима без чёрных полос.',
+        wp_landscape_only_desc: 'Пропускает вертикальные и квадратные кадры — идеально для горизонтальных экранов и режима без чёрных полос.',
         wp_fit_label: 'Масштабирование фото',
         wp_fit_cover: 'Заполнить экран без чёрных полос',
         wp_fit_contain: 'Вписать целиком без обрезки',
         wp_btn_check_stats: 'Проверить кэш и число фото',
-        wp_display_section: 'Отображение, переходы и длительность (Fire 7)',
+        wp_display_section: 'Отображение, переходы и длительность',
         wp_mode_label: 'Режим экрана',
         wp_mode_split: 'Сплит-экран (часы сбоку + фото)',
         wp_mode_fullscreen: 'На весь экран (часы с мягким затемнением поверх фото)',
@@ -1833,7 +1823,7 @@
         wp_tr_dip: 'Затухание через чёрный',
         wp_tr_none: 'Мгновенная смена (без анимации)',
         wp_motion_label: 'Движение фото во время показа',
-        wp_motion_off: 'Выкл (статика, рекомендуется для Fire 7)',
+        wp_motion_off: 'Выкл (статика, минимальная нагрузка)',
         wp_motion_subtle: 'Лёгкий медленный зум (~4%)',
         wp_show_album_label: 'Показывать название альбома',
         wp_clock_section: 'Часы, дата и защита от выгорания',
@@ -1851,7 +1841,7 @@
         wp_btn_copy: 'Копировать',
         wp_copied: 'Скопировано!',
         wp_btn_preview: 'Предпросмотр',
-        wp_url_hint: 'Все настройки выше применяются автоматически к этой ссылке — при смене альбомов или режима на сервере перебивать URL на планшете не нужно.',
+        wp_url_hint: 'Все настройки выше применяются автоматически к этой ссылке — при смене альбомов или режима на сервере перебивать URL на устройстве не нужно.',
         wp_btn_save: 'Сохранить настройки слайдшоу',
         wp_all_libs_filter: 'Все фотобиблиотеки',
         wp_no_photo_albums: 'Нет альбомов с фотографиями',
@@ -2000,7 +1990,7 @@
         merge_primary_auto: 'Исходник кэша: Авто (лучший)',
         btn_merge_confirm: 'Объединить',
         merge_selected_count: 'Выбрано',
-        merge_min_two: 'Выберите минимум 2 видео (или альбома с видео) для объединения.',
+        merge_min_two: 'Выберите минимум 2 видео для объединения.',
         video_group_versions_title: 'Версии фильма',
         video_group_cache_title: 'Веб-кэш активной версии',
         video_group_deint_title: 'Деинтерлейсинг (гребёнка)',
@@ -2190,7 +2180,7 @@
         tip_video_limit: 'Maximum size of the transcoded video cache folder. When exceeded, least recently watched files are evicted automatically (LRU). Set to 0 for unlimited.',
         tip_optimize_cache: 'Removes orphaned previews, transcoded videos, and metadata for deleted/modified files, broken .tmp.mp4 files, and excess video cache beyond the limit. Run manually to avoid unnecessary disk scans on large libraries.',
         tab_wallpanel: 'Slideshow',
-        wp_title: 'Lightweight Slideshow (WallPanel / Fire 7)',
+        wp_title: 'Lightweight Slideshow (WallPanel)',
         wp_enable_label: 'Enable Slideshow Mode (/wallpanel)',
         wp_enable_desc: 'Disabled by default. Runs on the same port without an extra container or background load. Strictly shows photos only (videos and video posters are excluded) and reuses the existing 1200px WebP cache.',
         wp_source_section: 'Photo Source & Cache',
@@ -2205,12 +2195,12 @@
         wp_cache_only_label: 'Only pre-cached 1200px photos (0% NAS CPU)',
         wp_cache_only_desc: 'When enabled, only photos with an existing 1200px WebP cache file are shown. When disabled, cached files are reused and missing ones are generated once into Pixie cache.',
         wp_landscape_only_label: 'Landscape photos only (horizontal orientation)',
-        wp_landscape_only_desc: 'Skips portrait and square photos — ideal for landscape Fire 7 screens and fill-without-bars mode.',
+        wp_landscape_only_desc: 'Skips portrait and square photos — ideal for landscape screens and fill-without-bars mode.',
         wp_fit_label: 'Photo scaling',
         wp_fit_cover: 'Fill screen without black bars (cover)',
         wp_fit_contain: 'Fit whole photo without cropping (contain)',
         wp_btn_check_stats: 'Check cache & photo count',
-        wp_display_section: 'Display, Transitions & Duration (Fire 7)',
+        wp_display_section: 'Display, Transitions & Duration',
         wp_mode_label: 'Screen Mode',
         wp_mode_split: 'Split screen (clock side + photo)',
         wp_mode_fullscreen: 'Fullscreen (clock with soft dark scrim over photo)',
@@ -2227,7 +2217,7 @@
         wp_tr_dip: 'Fade through black',
         wp_tr_none: 'Instant switch (no animation)',
         wp_motion_label: 'Photo motion during display',
-        wp_motion_off: 'Off (static, recommended for Fire 7)',
+        wp_motion_off: 'Off (static, lowest load)',
         wp_motion_subtle: 'Subtle slow zoom (~4%)',
         wp_show_album_label: 'Show album name',
         wp_clock_section: 'Clock, Date & Burn-in Protection',
@@ -2245,7 +2235,7 @@
         wp_btn_copy: 'Copy',
         wp_copied: 'Copied!',
         wp_btn_preview: 'Preview',
-        wp_url_hint: 'All settings above apply automatically to this URL — no need to edit the URL on the tablet when changing albums or display mode.',
+        wp_url_hint: 'All settings above apply automatically to this URL — no need to edit the URL on the device when changing albums or display mode.',
         wp_btn_save: 'Save slideshow settings',
         wp_all_libs_filter: 'All photo libraries',
         wp_no_photo_albums: 'No albums with photos found',
@@ -2396,7 +2386,7 @@
         merge_primary_auto: 'Cache source: Auto (best)',
         btn_merge_confirm: 'Merge',
         merge_selected_count: 'Selected',
-        merge_min_two: 'Select at least 2 videos (or video albums) to merge.',
+        merge_min_two: 'Select at least 2 videos to merge.',
         video_group_versions_title: 'Movie Versions',
         video_group_cache_title: 'Web Cache (Active Version)',
         video_group_deint_title: 'Deinterlacing (Combing)',
@@ -3208,95 +3198,9 @@
       updateLibraryTotalsSummary();
     }
 
-    let homeMergeMode = false;
-    let selectedHomeMergeAlbums = new Set();
-
-    function updateHomeMergeUI() {
-      const isAdmin = currentUser && currentUser.role === 'admin';
-      const toggleBtn = document.getElementById('home-merge-toggle-btn');
-      const bar = document.getElementById('home-merge-bar');
-      const countEl = document.getElementById('home-merge-count');
-      const confirmBtn = document.getElementById('home-merge-confirm-btn');
-      const titleEl = document.getElementById('home-merge-title');
-
-      let videoAlbumsCount = 0;
-      for (const y of (allYears || [])) {
-        for (const a of (y.albums || [])) {
-          if ((a.video_count || 0) > 0) videoAlbumsCount++;
-        }
-      }
-      if (toggleBtn) {
-        toggleBtn.classList.toggle('hidden', !(isAdmin && videoAlbumsCount >= 2));
-        toggleBtn.classList.toggle('bg-stone-900', homeMergeMode);
-        toggleBtn.classList.toggle('text-white', homeMergeMode);
-        toggleBtn.classList.toggle('dark:bg-stone-100', homeMergeMode);
-        toggleBtn.classList.toggle('dark:text-stone-900', homeMergeMode);
-      }
-      if (bar) bar.classList.toggle('hidden', !homeMergeMode);
-      if (countEl) countEl.textContent = `${t('merge_selected_count')}: ${selectedHomeMergeAlbums.size}`;
-      if (confirmBtn) confirmBtn.disabled = selectedHomeMergeAlbums.size < 2;
-      if (titleEl && homeMergeMode && selectedHomeMergeAlbums.size >= 2 && !titleEl.value.trim()) {
-        const paths = Array.from(selectedHomeMergeAlbums).filter(p => p && p !== '__root__');
-        if (paths.length >= 2) {
-          const split = paths.map(p => p.split('/'));
-          const common = [];
-          const minLen = Math.min(...split.map(s => s.length));
-          for (let i = 0; i < minLen; i++) {
-            const seg = split[0][i];
-            if (split.every(s => s[i] === seg)) common.push(seg);
-            else break;
-          }
-          if (common.length > 0) titleEl.value = common[common.length - 1];
-        }
-      }
-    }
-
-    function toggleHomeMergeMode(forceState = null) {
-      homeMergeMode = forceState !== null ? !!forceState : !homeMergeMode;
-      selectedHomeMergeAlbums.clear();
-      const titleEl = document.getElementById('home-merge-title');
-      if (titleEl) titleEl.value = '';
-      updateHomeMergeUI();
-      renderYears(currentYearFilter);
-    }
-
-    function toggleHomeMergeAlbum(encodedPath) {
-      const p = decodeURIComponent(encodedPath);
-      if (selectedHomeMergeAlbums.has(p)) selectedHomeMergeAlbums.delete(p);
-      else selectedHomeMergeAlbums.add(p);
-      updateHomeMergeUI();
-      renderYears(currentYearFilter);
-    }
-
-    async function confirmHomeMerge() {
-      if (selectedHomeMergeAlbums.size < 2) {
-        alert(t('merge_min_two'));
-        return;
-      }
-      const titleEl = document.getElementById('home-merge-title');
-      const title = titleEl ? titleEl.value.trim() : '';
-      const res = await fetch('/api/video/groups', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          lib: currentLibraryId,
-          title,
-          album_paths: Array.from(selectedHomeMergeAlbums)
-        })
-      });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        alert(err.detail || 'Error');
-        return;
-      }
-      toggleHomeMergeMode(false);
-      await loadStructure();
-    }
-
     function renderYears(selectedYear) {
       const container = document.getElementById('years-container');
       const filtered = getFilteredYears(selectedYear);
-      updateHomeMergeUI();
       if (!filtered.length) {
         container.innerHTML = `<p class="text-center text-stone-400 tracking-widest uppercase text-sm py-20">${showOnlyFavorites ? t('no_fav_albums') : t('no_albums')}</p>`;
         updateLibraryTotalsSummary();
@@ -3323,18 +3227,12 @@
                 countText = `${counts.videos} ${t('videos_count')}`;
               }
               const encAlb = safeEncodeURI(album.path);
-              const canMergeAlb = homeMergeMode && (album.video_count || 0) > 0;
-              const isSelectedAlb = canMergeAlb && selectedHomeMergeAlbums.has(album.path);
-              const clickAction = canMergeAlb ? `toggleHomeMergeAlbum('${encAlb}')` : `openAlbum('${encAlb}')`;
 
               return `
-              <div onclick="${clickAction}" class="home-album-card group cursor-pointer ${isSelectedAlb ? 'ring-2 ring-stone-900 dark:ring-stone-100 p-1 -m-1 rounded-xs' : ''} ${homeMergeMode && !canMergeAlb ? 'opacity-40' : ''}" data-search="${album.path}" title="${album.path}">
+              <div onclick="openAlbum('${encAlb}')" class="home-album-card group cursor-pointer" data-search="${album.path}" title="${album.path}">
                 <div class="relative aspect-[4/3] w-full overflow-hidden bg-stone-200 dark:bg-stone-800 mb-2">
                   <img src="${album.cover}" loading="lazy" decoding="async" alt="${album.name}" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700 ease-out" />
                   <div class="absolute inset-0 bg-sky-500/0 group-hover:bg-sky-500/25 transition-colors duration-300 pointer-events-none"></div>
-                  ${canMergeAlb ? `
-                    <div class="absolute top-2 right-2 z-20 w-6 h-6 rounded border-2 flex items-center justify-center text-xs font-bold shadow ${isSelectedAlb ? 'bg-stone-900 dark:bg-stone-100 text-white dark:text-stone-900 border-stone-900 dark:border-stone-100' : 'bg-white/90 dark:bg-black/75 text-transparent border-stone-400'}">✓</div>
-                  ` : ''}
                   ${counts.videos ? `
                     <div class="absolute top-2 left-2 z-10 flex items-center gap-1 px-1.5 py-0.5 rounded bg-black/60 backdrop-blur-xs text-white text-[10px] font-medium tracking-wider pointer-events-none">
                       <svg class="w-2.5 h-2.5 fill-current" viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
@@ -3490,8 +3388,6 @@
     async function openAlbum(rawPath, updateHash = true) {
       albumMergeMode = false;
       selectedAlbumMergeKeys.clear();
-      homeMergeMode = false;
-      selectedHomeMergeAlbums.clear();
       const cleanPath = decodeURIComponent(rawPath).replace(/^\/+/, '');
       currentAlbumPath = cleanPath;
       currentAlbumPathEncoded = encodeURIComponent(cleanPath);

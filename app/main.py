@@ -338,7 +338,7 @@ def default_settings_dict() -> dict:
         "lite_mode": False,
         "exports_dir": "",
         "libraries": default_libraries_list(),
-        # WallPanel / Fire 7 lightweight slideshow settings (OFF by default)
+        # WallPanel lightweight slideshow settings (OFF by default)
         "wallpanel_enabled": _env_bool("WALLPANEL_ENABLED", False),
         "wallpanel_token": _env_str("WALLPANEL_TOKEN", ""),
         "wallpanel_allow_no_auth": _env_bool("WALLPANEL_ALLOW_NO_AUTH", False),
@@ -5965,7 +5965,7 @@ def get_video_pregenerate_status(user: dict = Depends(get_current_user)):
 
 
 # ==============================================================================
-# WALLPANEL / AMAZON FIRE 7 LIGHTWEIGHT SLIDESHOW
+# WALLPANEL LIGHTWEIGHT SLIDESHOW
 # ==============================================================================
 
 def _parse_bool_query(raw: Optional[str], default: bool) -> bool:
